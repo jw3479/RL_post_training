@@ -1,0 +1,240 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsfonts,mathtools}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\E}{\mathbb E}
+\newcommand{\Ical}{\mathcal I}
+\newcommand{\Acal}{\mathcal A}
+\newcommand{\Dcal}{\mathcal D}
+\newcommand{\supp}{\operatorname{supp}}
+
+\title{Problem Formulation: Post-Training for GenPage}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+The goal is to learn a personalized page-construction policy that improves
+engagement relative to a strong production recommender while remaining close to
+production behavior. The estimand is safe local improvement under offline data,
+not unrestricted optimization over all feasible pages.
+
+\paragraph{States and actions.}
+At request \(t\), the system observes a state \(s_t\in\mathcal S\) that
+summarizes the information relevant to response and feasibility. Let
+\(\Ical=\{1,\ldots,N\}\) denote the catalog. A page is a structured slate
+\[
+    a=(L_1,\ldots,L_M),
+    \qquad
+    L_m=(\ell_m,i_{m,1},\ldots,i_{m,K_m}),
+\]
+where \(\ell_m\) is the row type and \(i_{m,k}\in\Ical\) is the item in row
+\(m\), position \(k\). Feasible pages satisfy
+\[
+    a\in\Acal(s),
+\]
+where \(\Acal(s)\) encodes page validity, availability, duplicate restrictions,
+and operational constraints.
+
+\paragraph{Environment and logged data.}
+The true user response model is unknown:
+\[
+    Y_t\sim P^\star(\cdot\mid s_t,a_t).
+\]
+Given response \(Y_t\), the reward is
+\[
+    r_t=R(s_t,a_t,Y_t),
+\]
+and the expected true reward is
+\[
+    r^\star(s,a)
+    =
+    \E_{Y\sim P^\star(\cdot\mid s,a)}
+    \left[R(s,a,Y)\right].
+\]
+The value of a policy \(\pi\) is
+\[
+    V^\star(\pi)
+    =
+    \E_{s\sim d}
+    \E_{a\sim\pi(\cdot\mid s)}
+    \left[r^\star(s,a)\right].
+\]
+The available logs are
+\[
+    \Dcal=\{(s_i,a_i,y_i,r_i)\}_{i=1}^n,
+    \qquad
+    a_i\sim\beta_i(\cdot\mid s_i),
+\]
+where the historical logging policy \(\beta_i\) may vary over time.
+
+\paragraph{Reference policy and local class.}
+Let \(\beta(a\mid s)\) denote the production recommender. A behavior-cloned page
+policy
+\[
+    \pi_0(a\mid s)\approx\beta(a\mid s)
+\]
+serves as the reference policy. The post-trained policy is
+\[
+    \pi_\theta(a\mid s).
+\]
+When pages are generated autoregressively,
+\[
+    \pi_\theta(a\mid s)
+    =
+    \prod_{j=1}^{|a|}
+    \pi_\theta(a_j\mid s,a_{<j}),
+\]
+where \(a_j\) denotes the \(j\)th page token.
+
+Define the reference trust region
+\[
+    \Pi_\epsilon
+    =
+    \left\{
+    \pi:
+    \E_{s\sim\Dcal}
+    \left[
+    D_{\mathrm{KL}}\left(
+    \pi(\cdot\mid s)\,\|\,\pi_0(\cdot\mid s)
+    \right)
+    \right]
+    \le \epsilon
+    \right\}.
+\]
+When required, impose support overlap:
+\[
+    \supp(\pi)\subseteq\supp(\beta).
+\]
+The ideal local-improvement target is
+\[
+    \pi_\epsilon^\star
+    \in
+    \operatorname*{arg\,max}_{\pi\in\Pi_\epsilon} V^\star(\pi),
+\]
+with the support condition enforced when overlap is required.
+
+\paragraph{Simulator and training surrogate.}
+The learned user-choice simulator is
+\[
+    \widehat P(y\mid s,a),
+\]
+which induces
+\[
+    \widehat r(s,a)
+    =
+    \E_{Y\sim\widehat P(\cdot\mid s,a)}
+    \left[R(s,a,Y)\right].
+\]
+The simulator is an imperfect reward model, not the real environment.
+
+Define the pessimistic reward
+\[
+    \widetilde r(s,a)
+    =
+    \widehat r(s,a)
+    -
+    \lambda_{\mathrm{unc}}U(s,a)
+    -
+    \lambda_{\mathrm{ood}}D_{\mathrm{OOD}}(s,a)
+    -
+    \sum_j\lambda_j c_j(s,a),
+\]
+where \(U(s,a)\) is simulator uncertainty, \(D_{\mathrm{OOD}}(s,a)\) measures
+distance from logged-policy support, and \(c_j(s,a)\) are constraint costs.
+Since \(V^\star\) is unknown, train with
+\[
+    \max_\theta
+    \E_{s\sim\Dcal}
+    \left[
+    \E_{a\sim\pi_\theta(\cdot\mid s)}
+    \left[\widetilde r(s,a)\right]
+    -
+    \lambda_{\mathrm{KL}}
+    D_{\mathrm{KL}}\left(
+    \pi_\theta(\cdot\mid s)\,\|\,\pi_0(\cdot\mid s)
+    \right)
+    \right].
+\]
+
+\paragraph{Offline evaluation and deployment.}
+Policy selection uses held-out logs rather than simulator score alone. Let
+\(\widehat\beta(a\mid s)\) be an estimated logging propensity, and define
+\[
+    \rho_i
+    =
+    \frac{\pi(a_i\mid s_i)}
+    {\widehat\beta(a_i\mid s_i)}.
+\]
+Let \(\pi_{\mathrm{base}}\) be the current production policy or \(\pi_0\).
+Deploy \(\pi_\theta\) only if
+\[
+    \mathrm{LCB}_{\mathrm{OPE}}(\pi_\theta)
+    \ge
+    \mathrm{UCB}_{\mathrm{OPE}}(\pi_{\mathrm{base}})
+    +
+    \Delta.
+\]
+For cautious rollout, use
+\[
+    \pi_\alpha
+    =
+    (1-\alpha)\pi_{\mathrm{base}}
+    +
+    \alpha\pi_\theta.
+\]
+If true logging propensities are unavailable, \(\widehat\beta(a\mid s)\) may be
+approximated by \(\pi_0(a\mid s)\), but this does not make offline evaluation
+fully unbiased. The defensible claim is safe local improvement under overlap,
+not global optimality.
+
+\paragraph{Formal target.}
+Given
+\[
+    \Dcal=\{(s_i,a_i,y_i,r_i)\}_{i=1}^n,
+    \qquad
+    \pi_0(a\mid s)\approx\beta(a\mid s),
+    \qquad
+    \widehat P(y\mid s,a),
+\]
+learn \(\pi_\theta(a\mid s)\) as an approximation to
+\[
+\begin{aligned}
+    \max_{\pi_\theta}\quad
+    & V^\star(\pi_\theta) \\
+    \mathrm{s.t.}\quad
+    &
+    \E_s
+    \left[
+    D_{\mathrm{KL}}\left(
+    \pi_\theta(\cdot\mid s)\,\|\,\pi_0(\cdot\mid s)
+    \right)
+    \right]
+    \le \epsilon, \\
+    &
+    \supp(\pi_\theta)
+    \subseteq
+    \supp(\beta), \\
+    &
+    \mathrm{LCB}_{\mathrm{OPE}}(\pi_\theta)
+    \ge
+    \mathrm{UCB}_{\mathrm{OPE}}(\pi_{\mathrm{base}})
+    +
+    \Delta, \\
+    &
+    \E[c_j(s,a)]\le b_j
+    \quad\forall j.
+\end{aligned}
+\]
+Training replaces the unknown \(V^\star\) with the pessimistic simulator
+surrogate above, followed by offline evaluation and cautious online rollout.
+
+\end{document}

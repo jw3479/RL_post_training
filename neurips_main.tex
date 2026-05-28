@@ -1,0 +1,1500 @@
+\pdfminorversion=7
+
+\documentclass{article}
+
+\makeatletter
+\def\input@path{{Formatting_Instructions_For_NeurIPS_2026/}}
+\makeatother
+\usepackage{neurips_2026}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm,amsfonts,mathtools}
+\usepackage[mathscr]{eucal}
+\usepackage{amsbsy}
+\usepackage{xcolor}
+\usepackage{bm}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+
+\newcommand{\mygraybox}[1]{%
+{\begin{tcolorbox}[
+    colback=gray!10,
+    colframe=gray!70,
+    arc=6pt,
+    boxrule=0.8pt,
+    left=8pt,
+    right=8pt,
+    top=6pt,
+    bottom=6pt,
+    enhanced jigsaw,
+    parbox=false
+]
+#1
+  \end{tcolorbox}
+  }%
+}
+
+\usepackage{new_jia_macros}
+
+\providecommand{\Ls}{\mathcal{L}^\pi}
+\providecommand{\cB}{\mathcal{B}}
+\providecommand{\StateSpace}{\mathcal{S}}
+\providecommand{\ActionSpace}{\mathcal{A}}
+\providecommand{\Bclass}{\mathcal{B}}
+\providecommand{\Hclass}{\mathcal{H}}
+\providecommand{\argmin}{\operatorname*{arg\,min}}
+\providecommand{\argmax}{\operatorname*{arg\,max}}
+\providecommand{\EIF}{\varphi}
+\providecommand{\EIFtil}{\widetilde\varphi}
+\providecommand{\Var}{\operatorname{Var}}
+\providecommand{\Ker}{\operatorname{Ker}}
+\newcommand{\Ysim}{Y^{\rm sim}}
+\newcommand{\Gammapi}{\Gamma_{M,\pi}}
+\newcommand{\Deltapi}{\Delta^\pi}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\newtheorem{proposition}{Proposition}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{example}{Example}
+\newtheorem{exer}{Exercise}
+\newtheorem{assumption}{Assumption}
+
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\title{Simulator-Aided Off-Policy Evaluation via Double Minimax Bias Correction}
+
+\author{%
+  Anonymous Author(s) \\
+  Affiliation \\
+  Address \\
+  \texttt{email} \\
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We study off-policy evaluation when a cheap simulator is available but may differ from the target Markov decision process.  The target value is written as the known simulator value plus an initial-state linear functional of the correction \(Q_M^\pi-Q_{\widetilde M}^\pi\).  For a linear correction class, we define a projected correction target, derive its efficient influence function under one-step real data with fixed state-action marginal law, and characterize both the correction and the Hessian--Riesz direction through minimax problems.  In finite-dimensional linear classes the two population minimax problems reduce to a pair of two-stage least-squares systems.  A deterministic toy construction shows that when the simulator captures a rare baseline component, the simulator-aided efficiency bound can remain bounded while the ordinary linear offline OPE bound grows on the order of \(1/\rho\).
+\end{abstract}
+
+
+\section{Introduction}
+\label{sec:introduction}
+Simulators are now a central part of the modern reinforcement-learning and
+robotics pipeline.  They provide cheap rollouts, safe experimentation, and access
+to counterfactual scenarios that may be expensive, dangerous, or impossible to
+generate on the real system.  This has made simulation a natural tool for
+training and evaluating policies before deployment.  At the same time, the
+standard sim-to-real difficulty is that the simulator is not the real world:
+small errors in rewards, transition dynamics, contact models, actuation, or
+unmodeled disturbances can create a ``reality gap'' between performance in
+simulation and performance on the real system
+\citep{jakobi1995realitygap,tobin2017domainrandomization,peng2018simtoreal,zhao2020simtorealsurvey}.
+Thus, while simulator data may be abundant, only real data are valid for
+inference about the real environment.
+
+This paper studies efficient inference in this sim-to-real setting.  We focus on
+off-policy evaluation of a fixed target policy \(\pi\) in a real MDP \(M\), when
+only limited one-step real data are available but a simulator \(\widetilde M\)
+can be used to compute or approximate the simulator value
+\(V_{\widetilde M}^\pi\) and action-value function
+\(Q_{\widetilde M}^\pi\).  The inferential question is not whether the simulator
+is correct.  It is how to use the simulator as auxiliary information while
+retaining valid, efficient inference for the real value \(V_M^\pi\).  In this
+sense, the problem is naturally a data-fusion problem: one data source is cheap
+and structurally informative but biased for the target environment, while the
+other is scarce but drawn from the real system.  The statistical goal is to fuse
+these sources in a way that extracts the information in the simulator without
+allowing simulator bias to invalidate the real-data inference
+\citep{bareinboim2016datafusion,li2023efficientdatafusion,kallus2025surrogates}.
+
+Our starting point is to use the simulator as an anchor.  Rather than estimating
+the real action-value function \(Q_M^\pi\) from scratch, we write
+\begin{equation}
+    Q_M^\pi
+    =
+    Q_{\widetilde M}^\pi
+    +
+    b_\star,
+    \label{eq:intro-correction-decomposition}
+\end{equation}
+where
+\[
+    b_\star
+    \defn
+    Q_M^\pi-Q_{\widetilde M}^\pi
+\]
+is the simulator-to-real correction.  Applying the initial-state linear
+functional \(\Ls\) gives
+\begin{equation}
+    V_M^\pi
+    =
+    V_{\widetilde M}^\pi
+    +
+    \Ls(b_\star).
+    \label{eq:intro-value-decomposition}
+\end{equation}
+Thus the real data only need to learn the part of the real value function not
+already captured by the simulator.  When the simulator captures the dominant
+structure of the environment, the correction \(b_\star\) may be substantially
+simpler than \(Q_M^\pi\), even though the simulator itself is biased.  When the
+simulator is uninformative, the anchored formulation can be enlarged to recover
+ordinary real-data off-policy evaluation, so the method should be understood as a
+change of coordinates rather than an assumption of simulator correctness.
+
+This correction view converts sim-to-real evaluation into a Bellman residual
+problem.  For any candidate correction \(b\), define the simulator-corrected
+reward
+\[
+    Y^{\mathrm{sim}}(Z)
+    =
+    R+\gamma Q_{\widetilde M}^\pi(S^+,\pi)
+    -
+    Q_{\widetilde M}^\pi(S,A)
+\]
+and the one-step correction residual
+\[
+    \eta_b(Z)
+    =
+    Y^{\mathrm{sim}}(Z)
+    -
+    \Delta_b^\pi(Z).
+\]
+The true correction satisfies the conditional moment restriction
+\[
+    \E[\eta_{b_\star}(Z)\mid S,A]=0.
+\]
+Equivalently, \(b_\star\) is the action-value function of a modified policy
+evaluation problem whose reward is \(Y^{\mathrm{sim}}\).  This links the
+proposed estimator to fitted \(Q\)-evaluation and to the off-policy evaluation
+literature, but with the key difference that the regression target is the
+simulator error rather than the full real value function
+\citep{jiang2016doublyrobust,kallus2020doubleRL,uehara2020minimax}.
+It also connects to model-assisted off-policy evaluation, where learned or
+parametric models are used to reduce variance but must be corrected for bias
+\citep{hanna2017bootstrapping,gottesman2019combining,voloshin2021minimaxmodel}.
+
+The main statistical object is the value-relevant Riesz representer for the
+correction problem.  In ordinary off-policy evaluation, efficient influence
+functions often involve a density ratio between the target occupancy and the
+behavior sampling distribution.  In the simulator-aided correction problem, the
+full density ratio is not always necessary.  If the correction is restricted to a
+class \(\Bclass\), then the value functional only needs to be represented on the
+Bellman image \(\DiscShift\Bclass\).  The corresponding Riesz direction \(d_P\)
+satisfies
+\[
+    P\!\left[
+        (\DiscShift h)(S,A)(\DiscShift d_P)(S,A)
+    \right]
+    =
+    \Ls(h),
+    \qquad h\in\Bclass.
+\]
+Thus \(\DiscShift d_P\) is the value-relevant projection of the ordinary
+occupancy ratio onto the directions in which simulator corrections can vary.
+This projected weighting is the source of potential efficiency gains: limited
+real data are spent only on the parts of the real environment that matter for
+correcting the simulator value.
+
+We derive the efficient influence function for the projected correction target
+in the fixed-\(\mu\) observed-data model, where the marginal distribution of
+\((S,A)\) is fixed and the real conditional law of \((R,S^+)\mid(S,A)\) varies.
+The efficient score has two components: a conditionally centered correction
+residual term and, under misspecification, an additional next-state correction
+term.  In the well-specified case, where \(T_P\eta_{\bfun_P}=0\), the EIF
+collapses to the simple form
+\[
+    \eta_{\bfun_P}(Z)(\DiscShift d_P)(S,A).
+\]
+The derivation follows the debiased machine learning principle that valid
+root-\(n\) inference can be obtained by combining nuisance learning with
+Neyman-orthogonal scores and Riesz representers
+\citep{chernozhukov2018dml,chernozhukov2022autodml,chernozhukov2022riesznet,van2025automatic}.
+
+This yields a double-minimax estimator.  The primal minimax problem learns the
+simulator correction by minimizing conditional Bellman residuals.  The dual
+minimax problem learns the Hessian--Riesz direction that represents the
+initial-state value functional in the correction geometry.  The two nuisances
+combine in a one-step estimator whose leading bias is second order in the
+correction error and the Riesz error.  Under Bellman-shift completeness, the
+inner critics in both minimax problems can be restricted to the same small class
+as the correction class.  In finite-dimensional linear classes, the construction
+reduces to a pair of two-stage least-squares problems: one IV regression for the
+correction and one IV regression for the Riesz direction.
+
+The contribution of the paper is therefore threefold.  First, we formulate
+sim-to-real off-policy evaluation as an efficient data-fusion problem in which a
+biased simulator is used as an anchor and limited real data are used to estimate
+the correction.  Second, we derive the projected efficient influence function and
+the associated exact second-order expansion for the simulator-corrected value
+target.  Third, we give a practical double-minimax characterization, with a
+closed-form double-2SLS specialization in linear classes and a toy example
+showing that the simulator-aided efficiency bound can be arbitrarily smaller
+than the corresponding ordinary linear offline OPE bound when the simulator
+removes a rare but value-relevant baseline component.
+
+
+Thus the real data do not need to relearn the full action-value function when the simulator already captures a useful component of it; they only need to learn the correction that remains.
+
+The formulation is safe in the following sense.  If the simulator error \(b_\star\) has no exploitable structure, the correction class can be enlarged so that the anchored representation contains an ordinary real-data value-function class.  Then simulator-aided OPE reduces, at the oracle and rate level, to ordinary OPE up to an extra basis direction.  If, on the other hand, \(b_\star\) is simpler than \(Q_M^\pi\), the correction problem can be substantially lower-dimensional.
+
+The value-relevant dual object is a Riesz representer for \(L^\pi\) on the Bellman image of the correction class.  In the unrestricted case this representer is the usual discounted occupancy ratio, scaled according to our unnormalized value convention.  In a restricted correction class it is only the projection of that ratio onto the directions that matter for evaluating corrections.  This is the mechanism by which a good simulator can reduce variance: it reduces the directions in which real-data overlap must be paid for.
+
+Algorithmically, the construction leads to two minimax problems.  The first learns the simulator correction by fitting the simulator-corrected Bellman residual.  The second learns the Hessian--Riesz direction, or equivalently the value-relevant weight.  In linear classes these two minimax problems reduce to a pair of two-stage least-squares systems.
+
+\begin{proposition}[Safe anchoring]
+\label{prop:safe-anchoring}
+Let an ordinary OPE method use a linear action-value class
+\(\mathcal Q_k=\operatorname{span}\{q_1,\ldots,q_k\}\).  For any fixed simulator anchor \(Q_{\widetilde M}^\pi\), define
+\begin{equation}
+    \Bclass_{k+1}^{\rm anchor}
+    =
+    \operatorname{span}\{Q_{\widetilde M}^\pi,q_1,\ldots,q_k\}.
+\end{equation}
+Then
+\begin{equation}
+    \mathcal Q_k
+    \subseteq
+    Q_{\widetilde M}^\pi+\Bclass_{k+1}^{\rm anchor}.
+\end{equation}
+Consequently, the anchored formulation can match the approximation power of the ordinary class by adding at most one basis direction.  This is an oracle/rate-level containment statement, not a finite-sample dominance claim for every algorithm or sample realization.
+\end{proposition}
+
+\begin{proof}
+For any \(q\in\mathcal Q_k\), write \(q=Q_{\widetilde M}^\pi+(q-Q_{\widetilde M}^\pi)\).  Since both \(q\) and \(Q_{\widetilde M}^\pi\) belong to \(\Bclass_{k+1}^{\rm anchor}\), the correction \(q-Q_{\widetilde M}^\pi\) also belongs to \(\Bclass_{k+1}^{\rm anchor}\).
+\end{proof}
+
+\section{Setup}
+\label{sec:setup}
+
+Pairs \((\mathcal X,\mathscr X)\) denote measurable spaces.  We consider a discounted Markov decision process (MDP)
+\[
+    M=((\mathcal S,\mathscr S),(\mathcal A,\mathscr A),\mathsf H_M,\nu_0,\gamma),
+    \qquad \gamma\in(0,1),
+\]
+where \(\mathsf H_M(dr,ds'\mid s,a)\) is a Markov kernel from
+\((\mathcal S\times\mathcal A,\mathscr S\otimes\mathscr A)\) to
+\((\mathcal R\times\mathcal S,\mathscr R\otimes\mathscr S)\), with
+\(\mathcal R\subseteq\mathbb R\).  The induced state transition kernel and conditional mean reward are
+\[
+    P_M(B\mid s,a)=\mathsf H_M(\mathcal R\times B\mid s,a),
+    \qquad
+    r_M(s,a)=\int u\,\mathsf H_M(du,ds'\mid s,a).
+\]
+Rewards are bounded unless otherwise stated.  A fixed target policy \(\pi\) is a Markov kernel from \(\mathcal S\) to \(\mathcal A\).  For any measurable \(g:\mathcal S\times\mathcal A\to\mathbb R\), write
+\[
+    g(s,\pi)=\E_{A\sim\pi(\cdot\mid s)}[g(s,A)].
+\]
+
+We also have a simulator MDP \(\widetilde M\) on the same spaces, with the same \(\nu_0\) and \(\gamma\), and transition-reward kernel \(\mathsf H_{\widetilde M}\).  Its value objects are treated as fixed anchors:
+\[
+Q_{\widetilde M}^\pi(s,a)
+=
+\E_{\widetilde M,\pi}\!\left[
+\sum_{t\ge0}\gamma^t\widetilde R_t
+\,\middle|\,
+S_0=s,A_0=a
+\right],
+\qquad
+V_{\widetilde M}^\pi=L^\pi(Q_{\widetilde M}^\pi),
+\]
+where the unnormalized initial-state functional is
+\begin{equation}
+    L^\pi(g)
+    =
+    \E_{S_0\sim\nu_0,\,A_0\sim\pi(\cdot\mid S_0)}
+    [g(S_0,A_0)].
+    \label{eq:value-functional}
+\end{equation}
+The true action-value function \(Q_M^\pi\) is defined analogously under \(M\), and \(V_M^\pi=L^\pi(Q_M^\pi)\).
+
+\paragraph{Observed data.}
+The real data are i.i.d. one-step observations
+\[
+    Z_i=(S_i,A_i,R_i,S_i'),\qquad X_i=(S_i,A_i),\qquad i=1,\ldots,n.
+\]
+The marginal law of \(X\) is a fixed distribution \(\mu\).  Conditional on \(X=(s,a)\), the pair \((R,S')\) is generated from the real MDP:
+\[
+    (R,S')\mid X=(s,a)\sim \mathsf H_M(\cdot,\cdot\mid s,a).
+\]
+We write \(P\) for the full observed law of \(Z\), and \(T_P u(X)=\E_P[u(Z)\mid X]\) for conditional expectation under \(P\).
+
+\begin{assumption}[Basic regularity]
+\label{ass:basic-regularity}
+The simulator anchors \(Q_{\widetilde M}^\pi\) and \(V_{\widetilde M}^\pi\) are fixed and known.  The marginal law \(\mu\) of \(X=(S,A)\) is fixed.  Either rewards are uniformly bounded or all residuals used below are square-integrable under \(P\).  The conditional law of \((R,S')\mid X\) is the real MDP law \(\mathsf H_M(\cdot,\cdot\mid S,A)\).
+\end{assumption}
+
+\subsection{Correction learning}
+\label{subsec:correction-learning}
+
+Define the true simulator correction
+\begin{equation}
+    b_\star
+    =
+    Q_M^\pi-Q_{\widetilde M}^\pi .
+    \label{eq:true-correction}
+\end{equation}
+Applying \(L^\pi\) to both sides gives the correction identity
+\begin{equation}
+    V_M^\pi
+    =
+    V_{\widetilde M}^\pi+L^\pi(b_\star).
+    \label{eq:value-correction-identity}
+\end{equation}
+
+For \(b:\mathcal S\times\mathcal A\to\mathbb R\), define the simulator-corrected one-step outcome, Bellman difference, conditional Bellman shift, and residual as
+\begin{align}
+    \Ysim(Z)
+    &=
+    R+\gamma Q_{\widetilde M}^\pi(S',\pi)-Q_{\widetilde M}^\pi(S,A),
+    \label{eq:Ysim-def}
+    \\
+    \Deltapi b(Z)
+    &=
+    b(S,A)-\gamma b(S',\pi),
+    \label{eq:Delta-def}
+    \\
+    \Gammapi b(X)
+    &=
+    T_P\{\Deltapi b(Z)\}(X)
+    =
+    \E_P[\Deltapi b(Z)\mid X],
+    \label{eq:Gamma-def}
+    \\
+    \eta_b(Z)
+    &=
+    \Ysim(Z)-\Deltapi b(Z).
+    \label{eq:eta-def}
+\end{align}
+The Bellman equations for \(Q_M^\pi\) and \(Q_{\widetilde M}^\pi\) imply
+\begin{equation}
+    T_P\eta_b(X)
+    =
+    \Gammapi(b_\star-b)(X).
+    \label{eq:correction-moment}
+\end{equation}
+In particular, \(T_P\eta_{b_\star}(X)=0\), equivalently
+\begin{equation}
+    b_\star(S,A)
+    =
+    \E_P\!\left[
+        \Ysim(Z)+\gamma b_\star(S',\pi)
+        \,\middle|\,
+        S,A
+    \right].
+    \label{eq:modified-bellman-correction}
+\end{equation}
+Thus correction learning is fitted \(Q\)-evaluation on the simulator-corrected reward \(\Ysim\).
+
+Let \(d_{M,\nu_0}^\pi\) be the normalized discounted occupancy measure under \(M,\pi,\nu_0\):
+\[
+    d_{M,\nu_0}^\pi(B)
+    =
+    (1-\gamma)\sum_{t\ge0}\gamma^t
+    \mathbb P_{M,\pi,\nu_0}\{(S_t,A_t)\in B\}.
+\]
+If \(d_{M,\nu_0}^\pi\ll\mu\), let \(w^\pi=d_{M,\nu_0}^\pi/d\mu\).  Then
+\begin{equation}
+    \E_\mu[w^\pi(X)\Gammapi g(X)]
+    =
+    (1-\gamma)L^\pi(g).
+    \label{eq:occupancy-identity}
+\end{equation}
+This draft uses the unnormalized value convention.  Therefore a representer \(f\) for \(L^\pi\) satisfies
+\begin{equation}
+    \E_\mu[f(X)\Gammapi h(X)]=L^\pi(h),
+    \qquad h\in\Bclass,
+    \label{eq:unnormalized-representer-convention}
+\end{equation}
+and, in the unrestricted case, \(f=w^\pi/(1-\gamma)\).
+
+\section{Projected Correction and Riesz Direction}
+\label{sec:projection-riesz}
+
+Let \(\Bclass\subset L_2(\mu)\) be a linear correction class.  The projected correction is defined by the Bellman-risk projection
+\begin{equation}
+    b_P
+    \in
+    \argmin_{b\in\Bclass}
+    R_P(b),
+    \qquad
+    R_P(b)
+    =
+    \frac12
+    \|T_P\eta_b\|_{2,\mu}^2
+    =
+    \frac12
+    \|\Gammapi(b_\star-b)\|_{2,\mu}^2.
+    \label{eq:projected-correction-def}
+\end{equation}
+The projected value target is
+\begin{equation}
+    \Psi_{\Bclass}(P)
+    =
+    V_{\widetilde M}^\pi+L^\pi(b_P).
+    \label{eq:projected-value-target-def}
+\end{equation}
+Under misspecification, this is generally a projected value rather than the true value:
+\begin{equation}
+    \Psi_{\Bclass}(P)-V_M^\pi
+    =
+    L^\pi(b_P-b_\star).
+    \label{eq:projected-value-bias}
+\end{equation}
+Thus \(\Psi_{\Bclass}(P)=V_M^\pi\) only under correction-class well specification together with identification of \(b_\star\) in \(\Bclass\).
+
+\begin{assumption}[Projected correction]
+\label{ass:projection-exists}
+Either \(\Bclass\) is finite-dimensional and the normal equations below admit a selected solution, or \(\Bclass\) is a closed convex Hilbert subspace modulo the null space of \(\Gammapi\) and the minimum in \eqref{eq:projected-correction-def} is attained.  We fix one minimizer \(b_P\).
+\end{assumption}
+
+Under Assumption~\ref{ass:projection-exists}, the first-order condition is
+\begin{equation}
+    \E_\mu[
+        \Gammapi h(X)\,
+        \Gammapi(b_\star-b_P)(X)
+    ]
+    =
+    0,
+    \qquad h\in\Bclass.
+    \label{eq:projection-foc}
+\end{equation}
+If \(b_\star\in\Bclass\) and \(\Gammapi\) identifies \(b_\star\) in \(\Bclass\), then \(b_P=b_\star\) and
+\(\Psi_{\Bclass}(P)=V_M^\pi\).
+
+\subsection{Hessian--Riesz direction}
+\label{subsec:riesz}
+
+The Hessian semi-inner product induced by the Bellman risk is
+\begin{equation}
+    \langle h_1,h_2\rangle_F
+    =
+    \E_\mu[\Gammapi h_1(X)\Gammapi h_2(X)].
+    \label{eq:hessian-inner-product}
+\end{equation}
+
+\begin{assumption}[Hessian--Riesz representability]
+\label{ass:riesz}
+The functional \(h\mapsto L^\pi(h)\) is continuous in the semi-norm
+\(\|h\|_F=\langle h,h\rangle_F^{1/2}\) on \(\Bclass\) and vanishes on
+\(\{h\in\Bclass:\Gammapi h=0\}\).
+\end{assumption}
+
+Under Assumption~\ref{ass:riesz}, the Hessian--Riesz direction \(d_P\in\Bclass\) is any solution of
+\begin{equation}
+    \E_\mu[
+        \Gammapi h(X)\Gammapi d_P(X)
+    ]
+    =
+    L^\pi(h),
+    \qquad h\in\Bclass.
+    \label{eq:hessian-riesz-direction}
+\end{equation}
+Its induced unnormalized representer is
+\begin{equation}
+    f_P(X)=\Gammapi d_P(X).
+    \label{eq:fP-def}
+\end{equation}
+For the normalized functional \((1-\gamma)L^\pi\), the representer is \((1-\gamma)f_P\).
+
+If the full discounted occupancy ratio \(w^\pi=d_{M,\nu_0}^\pi/d\mu\) exists, then \(w^\pi/(1-\gamma)\) is an unrestricted representer for the unnormalized functional \(L^\pi\) by \eqref{eq:occupancy-identity}.  In the restricted correction class, \(f_P=\Gammapi d_P\) only needs to represent \(L^\pi\) on the Bellman image \(\Gammapi\Bclass\).  Equivalently,
+\begin{equation}
+    \E_\mu\!\left[
+        \left\{f_P(X)-\frac{w^\pi(X)}{1-\gamma}\right\}
+        \Gammapi h(X)
+    \right]
+    =0,
+    \qquad h\in\Bclass.
+    \label{eq:projected-density-ratio-orthogonality}
+\end{equation}
+Thus, when \(f_P\in\overline{\Gammapi\Bclass}^{L_2(\mu)}\), \(f_P\) is the value-relevant projection of the full density ratio onto the Bellman image of the correction class.
+
+\section{EIF and Exact Expansion}
+\label{sec:eif-expansion}
+
+The proof uses the Hessian--Riesz perspective for smooth functionals of
+nonparametric \(M\)-estimands \citep{van2025automatic}; the minimax weak-norm
+view below is also closely related to inverse-problem formulations such as
+\citet{shen2026instrumental}.
+
+Let
+\begin{equation}
+    g_P(X)
+    =
+    T_P\eta_{b_P}(X)
+    =
+    \Gammapi(b_\star-b_P)(X).
+    \label{eq:gP-def}
+\end{equation}
+
+\begin{theorem}[Efficient influence function]
+\label{thm:eif-projected-value}
+Assume Assumptions~\ref{ass:basic-regularity}, \ref{ass:projection-exists}, and \ref{ass:riesz}.  Consider a model in which \(\mu\) is fixed and regular paths vary only the conditional law of \((R,S')\mid X\).  Suppose the conditional law is differentiable along such paths, \(b_P\) and \(d_P\) exist in a neighborhood of \(P\), and the displayed quantities below have finite second moments.  Then the canonical gradient for \(\Psi_{\Bclass}(P)\) is
+\begin{align}
+    \EIF_P(Z)
+    &=
+    \{\eta_{b_P}(Z)-g_P(X)\}\Gammapi d_P(X)
+    +
+    g_P(X)\{\Deltapi d_P(Z)-\Gammapi d_P(X)\}
+    \label{eq:canonical-eif}
+    \\
+    &=
+    \{\eta_{b_P}(Z)-g_P(X)\}\Gammapi d_P(X)
+    -
+    \gamma g_P(X)
+    \{d_P(S',\pi)-\E[d_P(S',\pi)\mid X]\}.
+    \nonumber
+\end{align}
+It satisfies \(\E_P[\EIF_P(Z)\mid X]=0\) and hence \(\E_P[\EIF_P(Z)]=0\).  If the correction class is well specified so that \(g_P=0\), then
+\begin{equation}
+    \EIF_P(Z)
+    =
+    \eta_{b_P}(Z)\Gammapi d_P(X).
+    \label{eq:eif-well-specified}
+\end{equation}
+\end{theorem}
+
+\subsection{Exact von Mises identity}
+\label{subsec:exact-vm}
+
+For \(b,d\in\Bclass\), define \(g_b(X)=T_P\eta_b(X)=\Gammapi(b_\star-b)(X)\) and
+\begin{equation}
+    \Phi_P(Z;b,d)
+    =
+    V_{\widetilde M}^\pi+L^\pi(b)
+    +
+    \eta_b(Z)\Gammapi d(X)
+    +
+    g_b(X)\{\Deltapi d(Z)-\Gammapi d(X)\}.
+    \label{eq:score-map}
+\end{equation}
+Equivalently, the last term is
+\(-\gamma g_b(X)\{d(S',\pi)-\E[d(S',\pi)\mid X]\}\).
+
+\begin{proposition}[Exact second-order identity]
+\label{prop:exact-vm}
+Under Assumptions~\ref{ass:projection-exists} and \ref{ass:riesz}, for all \(b,d\in\Bclass\),
+\begin{equation}
+    P\Phi_P(\cdot;b,d)-\Psi_{\Bclass}(P)
+    =
+    \E_\mu[
+        \{\Gammapi d_P(X)-\Gammapi d(X)\}
+        \Gammapi(b-b_P)(X)
+    ].
+    \label{eq:exact-vm-population}
+\end{equation}
+If \(b_P=b_\star\), this is the ordinary product of correction error and Riesz error.
+\end{proposition}
+
+At \((b_P,d_P)\), the raw map satisfies
+\begin{equation}
+    \Phi_P(Z;b_P,d_P)-\Psi_{\Bclass}(P)
+    =
+    \EIF_P(Z)+g_P(X)\Gammapi d_P(X).
+    \label{eq:raw-map-at-truth}
+\end{equation}
+Therefore, for cross-fitted estimators \(\widehat b,\widehat d\), evaluated on an independent fold,
+\begin{align}
+    P_n\Phi_P(\cdot;\widehat b,\widehat d)-\Psi_{\Bclass}(P)
+    &=
+    (P_n-P)\EIF_P
+    +
+    \E_\mu[
+        \{\Gammapi d_P-\Gammapi\widehat d\}(X)
+        \Gammapi(\widehat b-b_P)(X)
+    ]
+    \nonumber\\
+    &\quad+
+    (P_n-P)
+    \{\Phi_P(\cdot;\widehat b,\widehat d)-\Phi_P(\cdot;b_P,d_P)\}
+    \nonumber\\
+    &\quad+
+    (P_n-P)\{g_P(X)\Gammapi d_P(X)\}.
+    \label{eq:vm-expansion}
+\end{align}
+The final \(X\)-only term is ancillary under the fixed-\(\mu\) model and appears only because the raw population map \(\Phi_P\) is empirically averaged over random \(X\)'s.  It vanishes when \(g_P=0\).
+
+For the fixed-\(\mu\) projected target under misspecification, the efficient centered score map is
+\begin{equation}
+    \Phi_P^{\rm fix}(Z;b,d)
+    =
+    V_{\widetilde M}^\pi+L^\pi(b)
+    +
+    \{\eta_b(Z)-g_P(X)\}\Gammapi d(X)
+    +
+    g_P(X)\{\Deltapi d(Z)-\Gammapi d(X)\}.
+    \label{eq:fixed-mu-score-map}
+\end{equation}
+
+\begin{proposition}[Centered fixed-\(\mu\) exact identity]
+\label{prop:fixed-mu-exact-vm}
+Under Assumptions~\ref{ass:projection-exists} and \ref{ass:riesz}, for all \(b,d\in\Bclass\),
+\begin{equation}
+    P\Phi_P^{\rm fix}(\cdot;b,d)-\Psi_{\Bclass}(P)
+    =
+    \E_\mu[
+        \{\Gammapi d_P(X)-\Gammapi d(X)\}
+        \Gammapi(b-b_P)(X)
+    ].
+    \label{eq:fixed-mu-exact-vm}
+\end{equation}
+Moreover,
+\begin{equation}
+    \Phi_P^{\rm fix}(Z;b_P,d_P)-\Psi_{\Bclass}(P)
+    =
+    \EIF_P(Z).
+    \label{eq:fixed-mu-map-at-truth}
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Taking expectations in \eqref{eq:fixed-mu-score-map}, the last term has mean zero because \(T_P\{\Deltapi d\}=\Gammapi d\).  Hence
+\begin{align*}
+    P\Phi_P^{\rm fix}(\cdot;b,d)-\Psi_{\Bclass}(P)
+    &=
+    L^\pi(b-b_P)
+    +
+    \E_\mu[(g_b-g_P)\Gammapi d]
+    \\
+    &=
+    L^\pi(b-b_P)
+    -
+    \E_\mu[\Gammapi(b-b_P)\Gammapi d].
+\end{align*}
+The Riesz equation gives \(L^\pi(b-b_P)=\E_\mu[\Gammapi(b-b_P)\Gammapi d_P]\), proving \eqref{eq:fixed-mu-exact-vm}.  Substituting \(b=b_P,d=d_P\) gives exactly \eqref{eq:canonical-eif}.
+\end{proof}
+
+\section{Double Minimax Estimation}
+\label{sec:minimax}
+
+The correction projection has the unrestricted minimax representation
+\begin{equation}
+    b_P
+    \in
+    \argmin_{b\in\Bclass}
+    \sup_{h\in L_2(\mu)}
+    \left\{
+        P[h(X)\eta_b(Z)]
+        -
+        \frac12 P[h(X)^2]
+    \right\}.
+    \label{eq:primal-minimax}
+\end{equation}
+For fixed \(b\), the unrestricted inner optimizer is
+\begin{equation}
+    h_b^\star(X)=T_P\eta_b(X)=\Gammapi(b_\star-b)(X).
+    \label{eq:correction-inner-optimizer}
+\end{equation}
+An empirical regularized version uses classes \(\Bclass_n,\Hclass_n\) and penalties \(J_B,J_H\):
+\begin{equation}
+    \widehat b
+    \in
+    \argmin_{b\in\Bclass_n}
+    \sup_{h\in\Hclass_n}
+    \left\{
+        P_n[h(X)\eta_b(Z)]
+        -
+        \frac12P_n[h(X)^2]
+        -\lambda_H J_H(h)^2+\lambda_B J_B(b)^2
+    \right\}.
+    \label{eq:empirical-primal-minimax}
+\end{equation}
+
+\begin{proposition}[Hessian norm minimax]
+\label{prop:hessian-norm-minimax}
+For every \(d\in\Bclass\) with \(\Gammapi d\in L_2(\mu)\),
+\begin{equation}
+    \frac12
+    \E_\mu[(\Gammapi d)(X)^2]
+    =
+    \sup_{g\in L_2(\mu)}
+    \left\{
+        P[g(X)\Deltapi d(Z)]
+        -
+        \frac12P[g(X)^2]
+    \right\}.
+    \label{eq:hessian-norm-variational-L2}
+\end{equation}
+The unique unrestricted maximizer is \(g_d^\star=\Gammapi d\).
+\end{proposition}
+
+Consequently the Hessian--Riesz direction is characterized by
+\begin{equation}
+    d_P
+    \in
+    \argmin_{d\in\Bclass}
+    \sup_{g\in L_2(\mu)}
+    \left\{
+        P[g(X)\Deltapi d(Z)]
+        -
+        \frac12P[g(X)^2]
+        -
+        L^\pi(d)
+    \right\}.
+    \label{eq:hessian-riesz-primal-objective}
+\end{equation}
+
+\begin{assumption}[Bellman-shift completeness]
+\label{ass:bellman-shift-completeness}
+The critic class \(\Hclass\subset L_2(\mu)\) is a linear subspace, or more generally a symmetric class whose linear span is dense in the relevant closure, and the Bellman images of the correction class satisfy
+\begin{equation}
+    \Gammapi\Bclass
+    \subseteq
+    \overline{\Hclass}^{\,L_2(\mu)}.
+    \label{eq:bellman-shift-completeness}
+\end{equation}
+\end{assumption}
+
+\begin{proposition}[Restricted primal minimax]
+\label{prop:restricted-primal-minimax}
+Assume \(b_\star,b\in\Bclass\), \(\Bclass\) is linear, and Assumption~\ref{ass:bellman-shift-completeness} holds.  Then
+\begin{equation}
+    \sup_{h\in L_2(\mu)}
+    \left\{
+        P[h(X)\eta_b(Z)]
+        -
+        \frac12P[h(X)^2]
+    \right\}
+    =
+    \sup_{h\in\Hclass}
+    \left\{
+        P[h(X)\eta_b(Z)]
+        -
+        \frac12P[h(X)^2]
+    \right\}.
+    \label{eq:restricted-primal-minimax}
+\end{equation}
+\end{proposition}
+
+Thus, under Bellman-shift completeness, both the primal correction learner and the dual Riesz learner below can use the same small critic class.
+
+\begin{proposition}[Restricted dual minimax]
+\label{prop:hessian-riesz-minimax-B}
+Under Assumption~\ref{ass:bellman-shift-completeness}, the Hessian--Riesz direction can be characterized as
+\begin{equation}
+    d_P
+    \in
+    \argmin_{d\in\Bclass}
+    \sup_{g\in\Hclass}
+    \left\{
+        P[g(X)\Deltapi d(Z)]
+        -
+        \frac12P[g(X)^2]
+        -
+        L^\pi(d)
+    \right\}.
+    \label{eq:hessian-riesz-minimax-B}
+\end{equation}
+\end{proposition}
+
+The corresponding empirical dual problem is
+\begin{equation}
+    \widehat d
+    \in
+    \argmin_{d\in\Bclass_n}
+    \sup_{g\in\Hclass_n}
+    \left\{
+        P_n[g(X)\Deltapi d(Z)]
+        -
+        \frac12P_n[g(X)^2]
+        -
+        L^\pi(d)
+        -\lambda_GJ_G(g)^2+\lambda_DJ_D(d)^2
+    \right\}.
+    \label{eq:empirical-dual-minimax}
+\end{equation}
+
+In the well-specified correction case \(b_P=b_\star\), a cross-fitted estimator of the true value under the unnormalized convention is
+\begin{equation}
+    \widehat V
+    =
+    V_{\widetilde M}^\pi
+    +
+    L^\pi(\widehat b)
+    +
+    P_n[\widehat f(X)\eta_{\widehat b}(Z)],
+    \qquad
+    \widehat f\approx\Gammapi\widehat d.
+    \label{eq:well-specified-estimator}
+\end{equation}
+For the projected target under misspecification, the fixed-\(\mu\) EIF correction requires \(\widehat f\) to estimate \(f_P=\Gammapi d_P\) and an additional estimate \(\widehat g\) of
+\begin{equation}
+    g_P=T_P\eta_{b_P},
+    \label{eq:ghat-target}
+\end{equation}
+not of \(g_{\widehat b}=T_P\eta_{\widehat b}\).  In practice, \(g_P\) may be learned by regressing \(\eta_{\widetilde b}(Z)\) on \(X\) using a pilot \(\widetilde b\) converging to \(b_P\), but the target of this regression is the limiting residual regression \(g_P\).  Using \(g_{\widehat b}\) exactly in the centered score would remove the bias-correction term and is not the intended fixed-\(\mu\) one-step correction.
+
+The corresponding centered estimator is
+\begin{equation}
+    V_{\widetilde M}^\pi+L^\pi(\widehat b)
+    +
+    P_n\!\left[
+        \{\eta_{\widehat b}(Z)-\widehat g(X)\}\widehat f(X)
+        +
+        \widehat g(X)\{\Deltapi\widehat d(Z)-\widehat f(X)\}
+    \right],
+    \qquad
+    \widehat f\approx f_P,
+    \quad
+    \widehat g\approx g_P.
+    \label{eq:misspecified-estimator}
+\end{equation}
+
+\begin{proposition}[Cross-fitted normal limit, well-specified case]
+\label{prop:asymptotic-normality}
+Assume \(b_\star\in\Bclass\), \(b_P=b_\star\), \(d_P\) exists, and the cross-fitted nuisance estimators satisfy
+\begin{equation}
+    \|\widehat f-f_P\|_{2,\mu}\,
+    \|\Gammapi(\widehat b-b_P)\|_{2,\mu}
+    =
+    o_p(n^{-1/2})
+    \label{eq:product-rate}
+\end{equation}
+and the estimated influence functions converge in \(L_2(P)\) to
+\(\eta_{b_P}(Z)f_P(X)\).  Then
+\begin{equation}
+    \sqrt n(\widehat V-V_M^\pi)
+    \rightsquigarrow
+    N(0,\sigma_P^2),
+    \qquad
+    \sigma_P^2=\Var_P\{\eta_{b_P}(Z)f_P(X)\}.
+    \label{eq:asymptotic-normality}
+\end{equation}
+\end{proposition}
+
+\section{Linear Double 2SLS}
+\label{sec:linear-2sls}
+
+Let
+\[
+    \Bclass
+    =
+    \{b_\theta(s,a)=\theta^\top\phi(s,a):\theta\in\mathbb R^p\},
+    \qquad
+    \Hclass
+    =
+    \{h_\lambda(s,a)=\lambda^\top\psi(s,a):\lambda\in\mathbb R^m\}.
+\]
+Define
+\begin{align}
+    D(Z)&=\phi(S,A)-\gamma\phi(S',\pi),
+    &
+    \Sigma&=\E[\psi(X)\psi(X)^\top],
+    \nonumber\\
+    A&=\E[\psi(X)D(Z)^\top],
+    &
+    y&=\E[\psi(X)\Ysim(Z)],
+    \label{eq:linear-moments}
+\end{align}
+and
+\[
+    \ell=L^\pi(\phi)
+    =
+    \E_{S_0\sim\nu_0}[\phi(S_0,\pi)].
+\]
+
+\begin{proposition}[Linear double 2SLS]
+\label{prop:linear-double-2sls}
+Assume \(\Sigma\) is nonsingular and \(M=A^\top\Sigma^{-1}A\) is nonsingular.  The restricted linear minimax targets induced by the instrument class \(\Hclass\) satisfy
+\begin{equation}
+    \theta_P
+    =
+    M^{-1}A^\top\Sigma^{-1}y,
+    \qquad
+    \alpha_P
+    =
+    M^{-1}\ell.
+    \label{eq:linear-pop-solutions}
+\end{equation}
+The induced representer is
+\begin{equation}
+    f_P(X)
+    =
+    \psi(X)^\top\Sigma^{-1}A\alpha_P.
+    \label{eq:linear-representer}
+\end{equation}
+Moreover, for every \(h_\beta(s,a)=\beta^\top\phi(s,a)\in\Bclass\),
+\begin{equation}
+    \E[f_P(X)\Deltapi h_\beta(Z)]
+    =
+    L^\pi(h_\beta).
+    \label{eq:linear-representer-identity}
+\end{equation}
+These restricted linear targets coincide with the unrestricted projected correction and Hessian--Riesz direction defined above when \(\Gammapi\Bclass\subseteq\overline{\Hclass}^{L_2(\mu)}\).
+\end{proposition}
+
+The sample analogues are
+\begin{equation}
+    \widehat\Sigma=P_n[\psi_i\psi_i^\top],
+    \quad
+    \widehat A=P_n[\psi_iD_i^\top],
+    \quad
+    \widehat y=P_n[\psi_i\Ysim_i],
+    \quad
+    \widehat\ell=L^\pi(\phi),
+    \quad
+    \widehat M=\widehat A^\top\widehat\Sigma^{-1}\widehat A.
+    \label{eq:linear-empirical-moments}
+\end{equation}
+with ridge or Moore--Penrose inverses used when the matrices are ill-conditioned.  Then
+\begin{equation}
+    \widehat\theta
+    =
+    \widehat M^{-1}\widehat A^\top\widehat\Sigma^{-1}\widehat y,
+    \qquad
+    \widehat\alpha
+    =
+    \widehat M^{-1}\widehat\ell,
+    \qquad
+    \widehat f(X)
+    =
+    \psi(X)^\top\widehat\Sigma^{-1}\widehat A\widehat\alpha.
+    \label{eq:linear-empirical-solutions}
+\end{equation}
+Under the unnormalized convention and well-specified correction, the corresponding estimator is
+\begin{equation}
+    \widehat V_{\rm 2SLS}
+    =
+    V_{\widetilde M}^\pi
+    +
+    \widehat\ell^\top\widehat\theta
+    +
+    P_n\!\left[
+        \widehat f(X)\{\Ysim(Z)-\widehat\theta^\top D(Z)\}
+    \right].
+    \label{eq:linear-value-estimator}
+\end{equation}
+
+\begin{corollary}[Linear well-specified homoskedastic bound]
+\label{cor:linear-wellspec-bound}
+Suppose \(b_\star\in\Bclass\), \(\Gammapi\Bclass\subseteq\Hclass\), and
+\[
+    \eta_{b_\star}(Z)=\varepsilon,
+    \qquad
+    \E[\varepsilon\mid X]=0,
+    \qquad
+    \Var(\varepsilon\mid X)=\sigma^2.
+\]
+Then the efficient influence function for \(V_M^\pi\), up to the known simulator value term, is
+\(\varepsilon f_P(X)\), and the variance bound is
+\begin{equation}
+    \mathcal V
+    =
+    \sigma^2\E[f_P(X)^2]
+    =
+    \sigma^2\ell^\top M^{-1}\ell.
+    \label{eq:linear-wellspec-bound}
+\end{equation}
+\end{corollary}
+
+\section{Toy Efficiency Gap}
+\label{sec:toy-efficiency-gap}
+
+We give a deterministic construction in which the simulator-aided linear-feature efficiency bound is smaller than the ordinary linear offline OPE bound by an arbitrarily large factor.
+
+\paragraph{Construction.}
+Let \(S=(U,X)\), where \(U\in\{0,1\}\) and \(X\in\mathbb R^d\), and let \(\mathcal A=\{0,1\}\).  The target policy \(\pi_e\) depends only on \(X\).  Fix \(\rho\in(0,1)\), and assume
+\begin{equation}
+    \nu_0(U=1)=\mu(U=1)=\rho.
+    \label{eq:toy-rho-def}
+\end{equation}
+Let the marginal law of \(X\) under both the initial distribution and the behavior state-action distribution be a fixed distribution \(P_X\), independent of \(\rho\).  Conditional on \(U\), the law of \((X,A)\) under \(\mu\) is independent of \(U\) and \(\rho\).  Define \(\nu_0^{\pi_e}(ds,da)=\nu_0(ds)\pi_e(da\mid s)\).  The transition is deterministic:
+\[
+    U^+=1,\qquad X^+=X.
+\]
+The true and simulator rewards are
+\[
+    R=\beta_0U+\beta^\top\widetilde\phi(A,X)+\varepsilon,
+    \qquad
+    \widetilde R=\beta_0U,
+    \qquad
+    \E[\varepsilon\mid S,A]=0,
+    \qquad
+    \Var(\varepsilon\mid S,A)=\sigma^2.
+\]
+Let
+\[
+    \widetilde\phi_e(X)
+    =
+    \E_{A\sim\pi_e(\cdot\mid X)}[\widetilde\phi(A,X)],
+    \qquad
+    q_U(U)=\frac{\gamma+(1-\gamma)U}{1-\gamma},
+\]
+and
+\[
+    \phi(A,X)
+    =
+    \widetilde\phi(A,X)
+    +
+    \frac{\gamma}{1-\gamma}\widetilde\phi_e(X).
+\]
+Then \(Q_{\widetilde M}^{\pi_e}((U,X),A)=\beta_0q_U(U)\), while
+\[
+    Q_M^{\pi_e}((U,X),A)
+    =
+    \beta_0q_U(U)+\beta^\top\phi(A,X).
+\]
+Thus the simulator correction is \(b_\star(S,A)=\beta^\top\phi(A,X)\).  Also, for \(B=I-\gamma T_{\pi_e}\),
+\begin{equation}
+    Bq_U(U)=U,
+    \qquad
+    B\phi(U,X,A)=\widetilde\phi(A,X).
+    \label{eq:toy-Bphi}
+\end{equation}
+
+\begin{proposition}[Linear-feature efficiency gap]
+\label{prop:toy-efficiency-gap}
+Let
+\[
+    H=\E_\mu[\widetilde\phi(A,X)\widetilde\phi(A,X)^\top],
+    \qquad
+    \bar z=\E_\mu[\widetilde\phi(A,X)],
+    \qquad
+    m=\E_{X\sim P_X}[\widetilde\phi_e(X)].
+\]
+Assume \(H\) is nonsingular with eigenvalues bounded away from zero and infinity, and
+\[
+    0<c\le m^\top H^{-1}m\le C<\infty
+\]
+with \(c,C\) independent of \(\rho\).  Then, for all sufficiently small \(\rho\), the normalized simulator-aided linear-feature bound is
+\[
+    \mathcal V_{{\rm sim},\gamma}
+    =
+    \sigma^2m^\top H^{-1}m
+    =
+    \Theta(\sigma^2),
+\]
+whereas the normalized ordinary linear offline OPE bound is
+\[
+    \mathcal V_{{\rm off},\gamma}
+    =
+    \Theta(\sigma^2/\rho).
+\]
+Therefore
+\[
+    \frac{\mathcal V_{{\rm off},\gamma}}{\mathcal V_{{\rm sim},\gamma}}
+    =
+    \Theta(1/\rho).
+\]
+The same ratio holds for the unnormalized value \(V^{\pi_e}\).
+\end{proposition}
+
+
+\bibliographystyle{plainnat}
+\bibliography{simulator_OPE}
+
+\appendix
+
+\section{Proofs for Setup Identities}
+\label{app:setup-proofs}
+
+\begin{proof}[Proof of \eqref{eq:value-correction-identity}]
+By definition \(b_\star=Q_M^\pi-Q_{\widetilde M}^\pi\).  Applying the linear functional \(L^\pi\) gives
+\[
+    L^\pi(b_\star)
+    =
+    L^\pi(Q_M^\pi)-L^\pi(Q_{\widetilde M}^\pi)
+    =
+    V_M^\pi-V_{\widetilde M}^\pi.
+\]
+\end{proof}
+
+\begin{proof}[Proof of \eqref{eq:correction-moment}]
+Conditioning on \(X=(s,a)\),
+\[
+T_P\Ysim(s,a)
+=
+r_M(s,a)+\gamma\E[Q_{\widetilde M}^\pi(S',\pi)\mid s,a]
+-Q_{\widetilde M}^\pi(s,a).
+\]
+Subtracting \(T_P\Deltapi b(s,a)=\Gammapi b(s,a)\) and using the Bellman equation for \(Q_M^\pi\) yields
+\[
+T_P\eta_b(s,a)
+=
+\Gammapi Q_M^\pi(s,a)-\Gammapi Q_{\widetilde M}^\pi(s,a)-\Gammapi b(s,a)
+=
+\Gammapi(b_\star-b)(s,a).
+\]
+\end{proof}
+
+\begin{proof}[Proof of \eqref{eq:occupancy-identity}]
+By the definition of normalized discounted occupancy,
+\[
+\E_{d_{M,\nu_0}^\pi}[\Gammapi g]
+=(1-\gamma)\sum_{t\ge0}\gamma^t
+\E[g(S_t,A_t)-\gamma g(S_{t+1},A_{t+1})]
+=(1-\gamma)L^\pi(g),
+\]
+where the series telescopes and boundedness justifies the interchange.  If \(d_{M,\nu_0}^\pi\ll\mu\), the left side is \(\E_\mu[w^\pi\Gammapi g]\).
+\end{proof}
+
+\section{Projection and Riesz Proofs}
+\label{app:projection-riesz-proofs}
+
+\begin{proof}[Proof of \eqref{eq:projection-foc}]
+For \(h\in\Bclass\),
+\[
+\left.\frac{d}{dt}\right|_{t=0}
+\frac12\|\Gammapi(b_\star-b_P-th)\|_{2,\mu}^2
+=
+-\E_\mu[\Gammapi h\,\Gammapi(b_\star-b_P)].
+\]
+The derivative vanishes at an interior minimizer; the selected Hilbert-space minimizer satisfies the same variational equation.
+\end{proof}
+
+\begin{proof}[Proof of Assumption~\ref{ass:riesz} implication]
+Continuity of \(L^\pi\) in \(\|\cdot\|_F\) and vanishing on the null space make \(L^\pi\) a continuous linear functional on the Hilbert quotient \(\Bclass/\Ker(\Gammapi)\).  The Riesz representation theorem gives an equivalence class \(d_P\), and any representative satisfies \eqref{eq:hessian-riesz-direction}.
+\end{proof}
+
+\section{EIF Proof and Exact Expansion}
+\label{app:eif-proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:eif-projected-value}]
+For \(g_b(X)=T_P\eta_b(X)\), define the orthogonalized loss
+\begin{equation}
+    \ell_P^\perp(b)(Z)
+    =
+    g_b(X)\eta_b(Z)-\frac12g_b(X)^2.
+    \label{eq:orth-loss-def}
+\end{equation}
+Since \(g_b(X)=\E_P[\eta_b(Z)\mid X]\),
+\begin{equation}
+    P\ell_P^\perp(b)
+    =
+    \frac12P[g_b(X)^2]
+    =
+    R_P(b).
+    \label{eq:orth-loss-risk-identity}
+\end{equation}
+The loss is Neyman-orthogonal in the nuisance regression.  For every square-integrable \(u(X)\),
+\begin{align}
+    \partial_{\bar g}
+    P\!\left[
+        \bar g(X)\eta_b(Z)-\frac12\bar g(X)^2
+    \right]_{\bar g=g_b}[u]
+    &=
+    P[\{\eta_b(Z)-g_b(X)\}u(X)]
+    \nonumber\\
+    &=0.
+    \label{eq:orth-loss-orthogonality}
+\end{align}
+Moreover,
+\begin{equation}
+    \partial_b\eta_b[h]= -\Deltapi h,
+    \qquad
+    \partial_b g_b[h]= -\Gammapi h.
+    \label{eq:eta-g-derivatives}
+\end{equation}
+Therefore
+\begin{equation}
+    \partial_b P\ell_P^\perp(b)[h]
+    =
+    -\E_\mu[g_b(X)\Gammapi h(X)],
+    \label{eq:orth-loss-first-derivative-pop}
+\end{equation}
+and differentiating once more gives
+\begin{equation}
+    \partial_{bb}^2P\ell_P^\perp(b_P)[h_1,h_2]
+    =
+    \E_\mu[\Gammapi h_1(X)\Gammapi h_2(X)].
+    \label{eq:expected-hessian}
+\end{equation}
+This Hessian is exactly the inner product with respect to which \(d_P\) represents \(L^\pi\).
+
+The autoDML/Hessian--Riesz formula gives the unrestricted-law gradient
+\begin{equation}
+    \EIFtil_P(Z)
+    =
+    -\partial_b\ell_P^\perp(b_P)(Z)[d_P].
+    \label{eq:raw-eif-autodml}
+\end{equation}
+Using \eqref{eq:eta-g-derivatives}, the pointwise directional derivative is
+\begin{equation}
+    -\partial_b\ell_P^\perp(b)(Z)[h]
+    =
+    \{\eta_b(Z)-g_b(X)\}\Gammapi h(X)
+    +
+    g_b(X)\Deltapi h(Z).
+    \label{eq:orth-loss-first-derivative-short}
+\end{equation}
+Thus, at \(b=b_P,h=d_P\),
+\begin{equation}
+    \EIFtil_P(Z)
+    =
+    \{\eta_{b_P}(Z)-g_P(X)\}\Gammapi d_P(X)
+    +
+    g_P(X)\Deltapi d_P(Z).
+    \label{eq:raw-eif}
+\end{equation}
+
+Because the observed-data model fixes the marginal law \(\mu\) of \(X\), the tangent space is
+\begin{equation}
+    \mathcal T(P)
+    =
+    \{s\in L_2^0(P):\E_P[s(Z)\mid X]=0\}.
+    \label{eq:fixed-mu-tangent-space}
+\end{equation}
+The canonical gradient is the \(L_2(P)\)-projection of \(\EIFtil_P\) onto this tangent space:
+\begin{equation}
+    \EIF_P(Z)
+    =
+    \EIFtil_P(Z)-\E_P[\EIFtil_P(Z)\mid X].
+\end{equation}
+Since \(\E_P[\eta_{b_P}(Z)-g_P(X)\mid X]=0\) and \(\E_P[\Deltapi d_P(Z)\mid X]=\Gammapi d_P(X)\),
+\begin{equation}
+    \E_P[\EIFtil_P(Z)\mid X]
+    =
+    g_P(X)\Gammapi d_P(X).
+\end{equation}
+Substitution gives \eqref{eq:canonical-eif}.  The second line of \eqref{eq:canonical-eif} follows from
+\(\Deltapi d_P-\Gammapi d_P=-\gamma\{d_P(S',\pi)-\E[d_P(S',\pi)\mid X]\}\).  If \(g_P=0\), the simplification is immediate.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:exact-vm}]
+Since \(P[g_b(X)\{\Deltapi d(Z)-\Gammapi d(X)\}]=0\),
+\[
+    P\Phi_P(\cdot;b,d)-\Psi_{\Bclass}(P)
+    =
+    L^\pi(b-b_P)+\E_\mu[\Gammapi(b_\star-b)(X)\Gammapi d(X)].
+\]
+By the Riesz equation,
+\[
+    L^\pi(b-b_P)
+    =
+    \E_\mu[\Gammapi d_P(X)\Gammapi(b-b_P)(X)].
+\]
+Also,
+\[
+    \Gammapi(b_\star-b)
+    =
+    \Gammapi(b_\star-b_P)-\Gammapi(b-b_P).
+\]
+The term
+\(\E_\mu[\Gammapi(b_\star-b_P)\Gammapi d]\) is zero by the projection first-order condition because \(d\in\Bclass\).  Combining the displays gives \eqref{eq:exact-vm-population}.
+\end{proof}
+
+\begin{proof}[Proof sketch of Proposition~\ref{prop:asymptotic-normality}]
+Under well specification, \(g_P=0\), \(\Psi_{\Bclass}(P)=V_M^\pi\), and the estimator \eqref{eq:well-specified-estimator} is the empirical version of \(\Phi_P\).  Equation \eqref{eq:exact-vm-population} gives the deterministic second-order product.  Cross-fitting makes the empirical-process nuisance term asymptotically negligible under \(L_2\) consistency, while \eqref{eq:product-rate} makes the product \(o_p(n^{-1/2})\).  The result follows from the central limit theorem for the influence function \(\eta_{b_P}f_P\).
+\end{proof}
+
+\section{Minimax and Linear Algebra Proofs}
+\label{app:minimax-linear-proofs}
+
+\begin{proof}[Proof of \eqref{eq:primal-minimax}]
+For fixed \(b\),
+\[
+    P[h(X)\eta_b(Z)]-\frac12P[h(X)^2]
+    =
+    \E_\mu[h(X)g_b(X)]-\frac12\E_\mu[h(X)^2].
+\]
+Completing the square gives the optimizer \(h_b^\star=g_b\) and value
+\(\frac12\|g_b\|_{2,\mu}^2=R_P(b)\).
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:restricted-primal-minimax}]
+For fixed \(b\), the unrestricted optimizer is \(h_b^\star=T_P\eta_b=\Gammapi(b_\star-b)\).  Since \(b_\star,b\in\Bclass\) and \(\Bclass\) is linear, \(b_\star-b\in\Bclass\).  Hence \(h_b^\star\in\Gammapi\Bclass\subseteq\overline{\Hclass}^{L_2(\mu)}\).  Completing the square shows that approximating \(h_b^\star\) in \(L_2(\mu)\) achieves the unrestricted supremum value, so the restricted and unrestricted suprema coincide.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:hessian-norm-minimax}]
+For fixed \(d\),
+\begin{equation}
+    P[g(X)\Deltapi d(Z)]
+    =
+    \E_\mu[g(X)\Gammapi d(X)].
+    \label{eq:observable-bilinear-identity}
+\end{equation}
+Completing the square in \(g\) gives \eqref{eq:hessian-norm-variational-L2} and the optimizer \(g_d^\star=\Gammapi d\).
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:hessian-riesz-minimax-B}]
+By Proposition~\ref{prop:hessian-norm-minimax}, the unrestricted inner supremum equals \(\frac12\|\Gammapi d\|_{2,\mu}^2\).  Under Assumption~\ref{ass:bellman-shift-completeness}, \(\Gammapi d\) lies in the \(L_2(\mu)\)-closure of \(\Hclass\), so restricting the critic to \(\Hclass\) does not change the supremum.  Minimizing the profiled objective
+\[
+    \frac12\|\Gammapi d\|_{2,\mu}^2-L^\pi(d)
+\]
+gives the Hessian--Riesz equation \eqref{eq:hessian-riesz-direction}.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:linear-double-2sls}]
+For \(b_\theta=\theta^\top\phi\), \(\Deltapi b_\theta=\theta^\top D\) and
+\(\eta_{b_\theta}=\Ysim-\theta^\top D\).  The linear correction minimax objective profiles to
+\[
+    \frac12(y-A\theta)^\top\Sigma^{-1}(y-A\theta),
+\]
+whose normal equation gives \(\theta_P=M^{-1}A^\top\Sigma^{-1}y\).  For \(d_\alpha=\alpha^\top\phi\), the dual profiled objective is
+\[
+    \frac12\alpha^\top A^\top\Sigma^{-1}A\alpha-\alpha^\top\ell,
+\]
+giving \(\alpha_P=M^{-1}\ell\).  Finally, for \(h_\beta=\beta^\top\phi\),
+\[
+    \E[f_P(X)\Deltapi h_\beta(Z)]
+    =
+    \beta^\top A^\top\Sigma^{-1}A\alpha_P
+    =
+    \beta^\top\ell
+    =
+    L^\pi(h_\beta).
+\]
+\end{proof}
+
+\begin{proof}[Proof of Corollary~\ref{cor:linear-wellspec-bound}]
+When \(b_\star\in\Bclass\), \(g_P=0\), and the EIF reduces to
+\(\eta_{b_\star}(Z)f_P(X)=\varepsilon f_P(X)\).  Homoskedasticity gives
+\[
+    \Var\{\varepsilon f_P(X)\}
+    =
+    \sigma^2\E[f_P(X)^2].
+\]
+Using \(f_P=\psi^\top\Sigma^{-1}A\alpha_P\) and \(\alpha_P=M^{-1}\ell\),
+\[
+    \E[f_P(X)^2]
+    =
+    \alpha_P^\top M\alpha_P
+    =
+    \ell^\top M^{-1}\ell.
+\]
+\end{proof}
+
+\section{Toy Example Proof}
+\label{app:toy-proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:toy-efficiency-gap}]
+We use normalized loadings for this calculation.  The normalized simulator-aided feature is \(\phi(A,X)\), and \eqref{eq:toy-Bphi} gives Bellman image \(\widetilde\phi(A,X)\).  Taking the instrument to be \(\widetilde\phi(A,X)\), the Hessian matrix is \(H\).  The normalized loading is
+\[
+    \ell_{{\rm sim},\gamma}
+    =
+    (1-\gamma)\E_{\nu_0^{\pi_e}}[\phi(S,A)]
+    =
+    m.
+\]
+Thus
+\[
+    \mathcal V_{{\rm sim},\gamma}
+    =
+    \sigma^2m^\top H^{-1}m
+    =
+    \Theta(\sigma^2).
+\]
+
+Ordinary linear offline OPE must include the direct feature
+\[
+    \varphi_{\rm off}(S,A)
+    =
+    \begin{pmatrix}
+        q_U(U)\\
+        \phi(A,X)
+    \end{pmatrix},
+    \qquad
+    B\varphi_{\rm off}(S,A)
+    =
+    \begin{pmatrix}
+        U\\
+        \widetilde\phi(A,X)
+    \end{pmatrix}.
+\]
+The Hessian matrix is
+\[
+    M_{\rm off}
+    =
+    \begin{pmatrix}
+        \rho & \rho\bar z^\top\\
+        \rho\bar z & H
+    \end{pmatrix}.
+\]
+The normalized loading of the rare feature is
+\[
+    \ell_{U,\gamma}
+    =
+    (1-\gamma)\E_{\nu_0^{\pi_e}}[q_U(U)]
+    =
+    \gamma+(1-\gamma)\rho,
+\]
+and the contextual loading is \(m\).  Hence
+\[
+    \ell_{{\rm off},\gamma}
+    =
+    \begin{pmatrix}
+        \gamma+(1-\gamma)\rho\\
+        m
+    \end{pmatrix}.
+\]
+The Schur complement of \(H\) in \(M_{\rm off}\) is
+\[
+    S_\rho
+    =
+    \rho\{1-\rho\bar z^\top H^{-1}\bar z\}.
+\]
+For all sufficiently small \(\rho\), \(S_\rho>0\), and the block inverse formula gives
+\begin{equation}
+    \ell_{{\rm off},\gamma}^\top
+    M_{\rm off}^{-1}
+    \ell_{{\rm off},\gamma}
+    =
+    m^\top H^{-1}m
+    +
+    \frac{
+        [\gamma+(1-\gamma)\rho-\rho\bar z^\top H^{-1}m]^2
+    }{
+        \rho\{1-\rho\bar z^\top H^{-1}\bar z\}
+    }.
+    \label{eq:toy-offline-bound-exact}
+\end{equation}
+The second term is \(\Theta(1/\rho)\), so
+\(\mathcal V_{{\rm off},\gamma}=\Theta(\sigma^2/\rho)\).  Moving from the normalized value \((1-\gamma)V^{\pi_e}\) to \(V^{\pi_e}\) multiplies both bounds by \((1-\gamma)^{-2}\), leaving the ratio unchanged.
+\end{proof}
+
+
+\section{Heteroskedastic Weighted Riesz Caveat}
+\label{app:heteroskedastic-riesz}
+
+The main text uses the unweighted Hessian--Riesz direction associated with the projected Bellman-risk target \eqref{eq:projected-correction-def}.  In the well-specified true-value model, this unweighted representer is variance-efficient under homoskedastic Bellman noise, as in Corollary~\ref{cor:linear-wellspec-bound}.  If the residual variance is heteroskedastic,
+\begin{equation}
+    \sigma_\pi^2(X)
+    =
+    \Var\{\eta_{b_\star}(Z)\mid X\},
+    \label{eq:heteroskedastic-variance}
+\end{equation}
+then the variance-weighted representer solves the weighted normal equation
+\begin{equation}
+    P\!\left[
+        \sigma_\pi^{-2}(X)
+        \Gammapi d_{\rm eff}(X)
+        \Gammapi h(X)
+    \right]
+    =
+    L^\pi(h),
+    \qquad h\in\Bclass,
+    \label{eq:weighted-riesz-equation}
+\end{equation}
+with efficient weight
+\begin{equation}
+    f_{\rm eff}(X)
+    =
+    \sigma_\pi^{-2}(X)\Gammapi d_{\rm eff}(X).
+    \label{eq:weighted-efficient-weight}
+\end{equation}
+When \(\sigma_\pi^2(X)\) is constant, the scale cancels and the weighted construction reduces to the unweighted one up to that constant.
+
+\section{Windy CartPole Protocol}
+\label{app:windy-cartpole}
+
+A useful applied protocol is Windy CartPole.  The simulator is the nominal CartPole environment without wind, and the real environment adds a wind perturbation to the transition dynamics.  The simulator anchor \(Q_{\widetilde M}^\pi\) captures the nominal balancing dynamics, while the correction \(b_\star=Q_M^\pi-Q_{\widetilde M}^\pi\) captures the value effect of wind.
+
+One can fix a target policy \(\pi\) trained in the simulator and collect real one-step data from behavior policies that interpolate between \(\pi\) and a more exploratory policy.  The main axes of variation are the real sample size, wind strength, behavior-target mismatch, and the dimension of the correction features.  Natural comparisons are simulator-only evaluation \(V_{\widetilde M}^\pi\), ordinary real-only OPE, simulator-corrected plug-in evaluation \(V_{\widetilde M}^\pi+L^\pi(\widehat b)\), and the one-step/double-2SLS estimator.  This is a protocol description only; no empirical results are claimed in this draft.
+
+\newpage
+\input{checklist}
+
+\end{document}

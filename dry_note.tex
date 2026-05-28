@@ -1,0 +1,3155 @@
+
+% Emacs, this is -*-latex-*-
+\pdfminorversion=7
+
+\documentclass[11pt, hidelinks]{article} % For LaTeX2e
+
+%\usepackage{times}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+\usepackage{fullpage}
+\usepackage{algorithmic}
+\usepackage{color,xcolor}
+
+
+% Toggling between different kinds of mathscr fonts
+\usepackage[mathscr]{eucal}
+%\usepackage{mathrsfs}
+% Hack for bold mathscr
+\usepackage{amsbsy}
+
+
+% http://ctan.org/pkg/algorithm2e
+\usepackage[linesnumbered,ruled]{algorithm2e}
+
+
+% For controlling footer/header
+\usepackage{fancyhdr}
+
+% Refinement management of fonts/spacing
+\usepackage{microtype}
+
+% AMS math
+\usepackage{amsmath,amssymb,amsthm, amsfonts}
+
+
+% Allows for finer control of {enumerate, itemize, description}
+\usepackage{enumitem}
+
+% For commenting (surprisingly enough)
+\usepackage{comment}
+
+% For (advanced) if-then commands
+\usepackage{xifthen}
+
+% Clever ref figures out the type of the referenced object automatically
+\usepackage[noabbrev,nameinlink]{cleveref}
+
+%Footnotes on same page as where it is referenced
+\interfootnotelinepenalty=1000
+
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{bm}
+
+
+\usepackage[most]{tcolorbox}
+
+\newcommand{\mygraybox}[1]{
+{\begin{tcolorbox}[
+    colback=gray!10,       % light gray background
+    colframe=gray!70,      % darker gray border
+    arc=6pt,               % rounded corners (increase for more curve)
+    boxrule=0.8pt,         % thickness of the border
+    left=8pt,              % left padding
+    right=8pt,             % right padding
+    top=6pt,               % top padding
+    bottom=6pt,             % bottom padding
+    enhanced jigsaw,
+    parbox=false% <-- fixes minipage issues
+]
+#1
+  \end{tcolorbox}
+  }
+}
+
+%
+\DontPrintSemicolon
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% Grab a bunch of generic Latex macros that Martin uses all the time
+%\usepackage{basic_latex_macros}
+
+% Put the file specific macros here
+\usepackage{new_jia_macros}
+
+
+% AMS stuff
+\theoremstyle{plain}% default
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\newtheorem{proposition}{Proposition}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{example}{Example}
+\newtheorem{exer}{Exercise}
+
+% ------------------
+% Theorem environments
+% ------------------
+\theoremstyle{plain}
+\newtheorem{assumption}{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% USE BIBLATEX --- it is more powerful (and can act just like bibtex)
+\usepackage[firstinits=true,  % use initials only
+maxnames = 99,  % won't do et al.
+backref=true,
+backend=bibtex,% or biber
+style=alphabetic,
+sortlocale=de_DE,
+natbib=true,
+doi=false,
+isbn=false,
+url=false]{biblatex}
+
+% Add your bibliography files here
+\addbibresource{simulator_OPE.bib}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+\begin{document}
+
+
+
+
+\begin{center}
+
+	{\bf{\Large Dry note}} \\
+
+
+	\vspace*{.2in}
+
+	% \begin{abstract}
+	%   Hello.
+	% \end{abstract}
+\end{center}
+
+
+
+\section{Introduction}
+
+Off-policy policy learning and evaluation in RL is notoriously statistically hard due to domain shift. Fortunately, in many settings of interest, we can approximate the dynamics under a target domain by leveraging a ``simulator'' of the environment. In this paper we formalize the statistical gains offered by access to a simulator. Specifically, we show that if the simulated action-value function approximate the true action-value function up to a low-statistical-complexity bias function, the semiparametric efficiency bound for off-policy policy values can be much lower than in the absence of access to a simulator.
+
+Our contributions are as follows. First we propose a model of simulator-access, and in particular of the learning task under simulator access. Second, we characterize the statistical hardness of the simulator-aided learning task and contrast it to its simulator-free counterpart. Third, we show how to construct an semiparametrically efficient estimator leveraging simulator-access. In particular, we show that under linear sieve or RKHS modeling of the action-value bias function, two simple two-stage-least-squares estimators can be used to estimate the action-value bias function and a so-called \textit{debiasing nuisance}, respectively. We demonstrate the practical gains on numerical experiments in simulated corrupted Mujoco environments, which we term ``mujoco with wind'', in which the uncorrupted environments play the role of simulator.
+
+\section{Setup}
+% lead to 
+% F
+
+\paragraph{Environment.} In what follows pairs $(\mathcal{X}, \mathscr{X})$ denote measurable spaces in which the first element is a set and the second element is a sigma-algebra over this set.
+
+We consider a Markov decision process (MDP) specified by a measurable state space $(\mathcal{S}, \mathscr{S})$, a measurable action space $(\mathcal{A}, \mathscr{A})$, and a reward space $(\mathcal{R}, \mathscr{R})$ where $\mathcal{R}\subseteq\mathbb R$. The transition and reward dynamics are specified by the kernel $\mathsf H_M(d r,d s'\mid s,a)$ from $(\mathcal{S}\times \mathcal{A},\mathscr{S}\otimes \mathscr{A})$ to
+$(\mathcal R\times\mathcal S,\mathscr R\otimes\mathscr S)$. The induced state transition kernel is the marginal Markov kernel \(P_M\) from \((\mathcal S\times\mathcal A,\mathscr S\otimes\mathscr A)\)
+to \((\mathcal S,\mathscr S)\), defined by $P_M(B\mid s,a)
+:=\mathsf H_M(\mathcal R\times B\mid s,a)$ for $B\in\mathscr S$. We assume rewards are uniformly bounded.
+We define the conditional mean reward function as the $(\mathscr{S} \times \mathscr{A})$-measurable $\mathcal{S} \times \mathcal{A} \to \mathbb {R}$ mapping given for any $(s,a) \in \mathcal{S} \times \mathcal{A}$ by  $r_M(s,a):=\int_{\mathcal R\times\mathcal S} u\,\mathsf H_M(d u,d s'\mid s,a)$. We fix a known initial state distribution $\nu_0$, and $\gamma\in(0,1)$ which we refer to as the discount factor.
+
+Formally, we represent this MDP, which we will denote $M$, as the tuple collecting these objects, that is
+\begin{align}
+    M := ( (\mathcal{S}, \mathscr{S}), (\mathcal{A}, \mathscr{A}), \mathsf{H}_M,
+    \nu_0, \gamma).
+\end{align}
+We consider the off-policy evaluation (OPE) setting and we let $\pi$ be the target policy in this setting. We denote $\tau := (S_0,A_1,R_1,S_1,A_1,R_1\ldots)$ a generic trajectory originating from the interaction of an agent following policy $\pi$ in the environment specified by the MDP $M$.
+
+Let $Q_M^\pi$ denote the action-value function under
+$\pi$ in $M$, that is the function $\mathcal{S} \times \mathcal{A} \to \mathbb{R}$ defined for every $(s,a) \in \mathcal{S} \times \mathcal{A}$ by
+\begin{align}
+Q_M^\pi(s,a)
+\defn
+\E_{M,\pi}\left[
+\sum_{t\ge 0}\gamma^t R_t
+\mid 
+S_0=s,A_0=a
+\right].
+\end{align}
+
+\paragraph{Simulator access model.} We model access to a simulator as the hypothesis that the action-value function lies in a class of functions of the form
+\begin{align}
+    \mathcal{Q} := \left\lbrace \widetilde Q^\pi + b : b \in \mathcal{B} \right\rbrace,
+\end{align}
+where $\tilde{Q}^\pi$ is a known measurable $\mathcal{S} \times \mathcal{A} \to \mathbb{R}$ mapping and $\mathcal{B} \subset L_2(S,A)$. In our RL simulator context, we think of $\tilde Q^\pi$ as the action-value function under a simulated MDP meant to closely mimic the dynamics of the true MDP $M$, and of $\mathcal{B}$ as a relatively low complexity bias class. 
+
+We insist on this notion of ``hypothesis''. We do not mean it as a statistical model restriction. Rather, we define our statistical target as a functional of a projection onto this hypothesis class.
+
+\paragraph{Observed data.}
+We observe i.i.d. replicates $O_1,\ldots,O_N$ of state-action-reward-next-state quadruple $O := (S,A,R,S') \sim P$. We denote $X := (S,A)$ the tuple collecting the state-action component of the observation tuple $O$, and we let $\mu$ be the marginal distribution of $X$ under $O$, that is $\mu$ is the $X$-marginal of $P$. We assume the conditionals of the observed data tuple $O$ are those of the Markov decision process $M$, that is, for any $(s,a) \in \mathcal{S} \times \mathcal{A}$, $R,S' \mid S=s, A=a \sim \mathsf{H}_M(\cdot, \cdot \mid S = s, A=a)$. In particular $\mathbb{E}[R \mid S, A = s, a] = r_M(s, a)$.
+
+
+\paragraph{Parameters.} 
+% TODO: introduce $T_P$ as $L_2$ proj onto Q, introduce the operator that average wrt $\pi$, express the Bellman operator $B_P$ in terms of both, and introduce the target a $\Psi_P = \int \nu_P(ds) Q_P(s, \pi)$, with $Q_P$ L2 proj. 
+For any bounded measurable function $g:\StateSpace \times \ActionSpace \rightarrow \R$, define $g(s,\pi):= \E_{A\sim \pi(\cdot\mid s)}(s,A)$. Let $T_P$ be the conditional expectation operator onto the observed state-action pair, that is $T_P:L_2(P)\to L_2(\mu)$ where $T_P\varphi \defn \E_P[\varphi(Z)\mid X].$ Equivalently, $T_P\varphi$ is the unique element of $L_2(\mu)$ satisfying $\E_\mu\!\left[h(X)\,T_P\varphi(X)\right] =\E_P\!\left[h(X)\,\varphi(Z)\right]$ for all $h\in L_2(\mu)$.
+
+We define the Bellman operator $B_P: L_2(P)\to L_2(\mu)$ where $B_P:= I -\gamma T_P$.
+
+
+
+Let $L^\pi$ be the functional defined for any bounded and measurable $g$ by 
+\begin{align}
+\Ls(g)
+\defn
+\E_{S_0\sim\nu_0,\,A_0\sim\pi(\cdot\mid S_0)}
+[g(S_0,A_0)]
+=
+\E_{S_0\sim\nu_0}[g(S_0,\pi)].
+\end{align}
+In words, $L^\pi$ is the operator that averages $g$ under the initial state distribution $\nu$ and policy $\pi$. We will refer to it as the \textit{initial-state} linear functional.
+
+
+We define the policy values under $M$ and $\widetilde{M}$ as
+\begin{align}
+V_M^\pi
+\defn
+\Ls(Q_M^\pi),
+\qquad
+V_{\widetilde M}^\pi
+\defn
+\Ls(Q_{\widetilde M}^\pi).
+\end{align}
+
+Throughout the paper, we treat $Q_{\widetilde M}^\pi$ and $V_{\widetilde M}^\pi=\Ls(Q_{\widetilde M}^\pi)$ as fixed known quantities.
+
+
+
+Applying the linear functional $\Ls$ on both sides we get that
+\begin{align}
+V_M^\pi
+=
+V_{\widetilde M}^\pi
++
+\Ls(b_\star).
+\end{align}
+
+The target estimand is defined as 
+$$\Psi(P):=V_M^\pi
+=
+V_{\widetilde M}^\pi
++
+\Ls(b_\star)$$
+
+
+\paragraph{True discounted transition operator.}
+For any bounded measurable $g:\mathcal S\times\mathcal A\to\mathbb R$,
+define the discounted shift operator under the true MDP $M$ as
+\begin{align}
+(\Gamma_{M,\pi}g)(s,a)
+\defn
+g(s,a)-\gamma\E_{S'\sim P_M(\cdot\mid s,a)}
+[g(S',\pi)].
+\end{align}
+
+\paragraph{Discounted occupancy measure.}
+Let $d_{M,\nu_0}^\pi$ denote the normalized discounted occupancy measure under
+the true MDP $M$, the target policy $\pi$, and the initial distribution $\nu_0$:
+\begin{align}
+d_{M,\nu_0}^\pi(B)
+\defn
+(1-\gamma)\sum_{t\ge 0}\gamma^t
+\mathbb P_{M,\pi,\nu_0}\big((S_t,A_t)\in B\big),
+\qquad
+B\in\mathscr{S}\otimes\mathscr{A}.
+\end{align}
+For any bounded measurable $g$, we have that
+\begin{align}
+\Ls(g)
+=
+\frac{1}{1-\gamma}
+\E_{(S,A)\sim d_{M,\nu_0}^\pi}
+[   
+(\Gamma_{M,\pi}g)(S,A)
+].
+\end{align}
+
+When the data distribution $\mu$ is equal to the target occupancy distribution $d_{M,\nu_0}^\pi$, we say the problem is ``on-policy", and in general, when they are not equal, we say the problem is ``off-policy".
+
+\paragraph{Observed-data Bellman residuals.}
+For any measurable $b:\mathcal S\times\mathcal A\to\mathbb R$, define
+\begin{align}
+Y^{\mathrm{sim}}(Z)
+\defn
+R+\gamma Q_{\widetilde M}^\pi(S',\pi)
+-
+Q_{\widetilde M}^\pi(S,A),
+\end{align}
+and
+\begin{align}
+\Delta_b^\pi(Z)
+\defn
+b(S,A)-\gamma b(S',\pi).
+\end{align}
+Then
+\begin{align}
+\E_{\rm obs}[\Delta_b^\pi(Z)\mid X]
+=
+(\Gamma_{M,\pi}b)(X),
+\qquad \mu\text{-a.s.}
+\end{align}
+
+Define
+\begin{align}
+\eta_b(Z)
+\defn
+Y^{\mathrm{sim}}(Z)-\Delta_b^\pi(Z).
+\end{align}
+By the Bellman equation for \(Q_M^\pi\),
+\begin{align}
+\begin{aligned}
+\E_{\rm obs}[Y^{\mathrm{sim}}(Z)\mid X=(s,a)]
+&=
+r_M(s,a)
++\gamma
+\E_{S^+\sim P_M(\cdot\mid s,a)}
+[Q_{\widetilde M}^\pi(S^+,\pi)]
+-Q_{\widetilde M}^\pi(s,a)  \\
+&=
+(\Gamma_{M,\pi}b_\star)(s,a).
+\end{aligned}
+\end{align}
+
+So
+\begin{align}
+\E_{\rm obs}[\eta_b(Z)\mid X]
+=
+(\Gamma_{M,\pi}(b_\star-b))(X),
+\qquad \mu\text{-a.s.}
+\end{align}
+
+
+% \newpage
+
+% \section{Setup.}
+% Fix a discount factor $\gamma\in(0,1)$, an initial state distribution $\nu_0\in\mathcal P(\mathcal S)$, and a target policy $\pi$.
+
+% Let $M \defn (\mathcal S,\mathcal A,P,r,\discount,\initdist)$ be the true discounted Markov decision process Let
+% $\widetilde M \defn (\mathcal S,\mathcal A,\widetilde P,\widetilde r,\discount,\initdist)$ be the simulator MDP on the same state-action space that we have infinite access to. 
+% Denote $Q^\pi$ as the action-value function of $M$ and $\Tilde{Q}^\pi$ as the action-value function of $\widetilde M$ for any policy $\pi$.
+
+% For any measurable function $g : \mathcal S \times \mathcal A \to \R$, write
+% $g(\state,\pi) \defn \E_{A \sim \pi(\cdot \mid \state)}[g(\state,A)]$.
+
+% The value of policy $\pi$ in $M$ and $\widetilde M$ are
+% \begin{align}
+% \Vpi \defn \E_{M,\pi}\Big[\sum_{t \ge 0}\discount^t R_t \,\Big|\, S_0 \sim \initdist\Big],
+% \qquad
+% \Vtilpi \defn \E_{\widetilde M,\pi}\Big[\sum_{t \ge 0}\discount^t \widetilde R_t \,\Big|\, S_0 \sim \initdist\Big].
+% \end{align}
+
+
+
+% \paragraph{Target estimand}
+% We are interested in evaluating $V^\pi$, which is a linear functional of the $Q$-value function $Q^\pi$ of the real MDP $M$.
+
+
+% \paragraph{Observation}
+% Assume we observe i.i.d. one-step data $Z=(S,A,R,S')\sim P$ where $S,S'\in \StateSpace, A\in\ActionSpace$. We denote $X=(S,A)$, and assume $X\sim\mu$ is fixed.  
+
+
+
+% Let $\bp$ be the difference between the Q-value function of the true MDP and the Q-value function of the simulator MDP, that is, $\bp:=\Qp-\Qt$. 
+% We refer to $\bp$ as the true correction function.
+
+% We define the linear functional 
+% $\Ls(b):=\E_{S_0\sim\nu_0,\,A_0\sim\pi(\cdot\mid S_0)}b(S_0,A_0) = \E_{S_0\sim\nu_0}[b(S_0,\pi)]$.
+
+% Then we get that the true value is given by
+% $\Vp=\Vt+\Ls(\bp).$
+
+
+% Let $d^\pi$ denote the discounted occupancy measure under the true MDP:
+% \begin{align}
+% d^\pi(\state,\action)
+% \defn
+% (1-\discount)\sum_{t \ge 0}\discount^t \Pbb_{A_t\sim \pi(\cdot\mid S_t)}(S_t=\state,A_t=\action \mid S_0 \sim \initdist).
+% \end{align}
+
+% Define the discounted shift operator
+% \begin{equation}
+% (\DiscShift \bfun)(\state,\action)
+% \defn
+% \bfun(\state,\action) - \discount \E_{S' \sim P(\cdot \mid \state,\action)}[\bfun(S',\pi)].
+% \label{eq:Gamma-def}
+% \end{equation}
+% Then we have the identity that, for any $b:\StateSpace\times \ActionSpace\rightarrow \R$, 
+% \begin{equation}
+% \LinFunc^\pi(\bfun)=\frac{1}{1-\discount}\E_{d^\pi}[(\DiscShift \bfun)(\State,\Action)]
+% \label{eq:occupancy-value}
+% \end{equation}
+
+
+% For a function $b:\StateSpace\times \ActionSpace\rightarrow \R$, define
+% \begin{align*}
+% Y^{\rm sim}(Z)
+% &:=R+\gamma\Qt(S',\pi)-\Qt(S,A),\\
+% \D b(Z)
+% &:=b(S,A)-\gamma b(S',\pi),\\
+% \DiscShift b(X)
+% &:=\E[\D b(Z)\mid X]
+% =b(S,A)-\gamma(\Ps b)(S,A),\\
+% \eta_b(Z)
+% &:=Y^{\rm sim}(Z)-\D b(Z).
+% \end{align*}
+% Then
+% \begin{equation}
+% \E[\eta_b(Z)\mid X]=\DiscShift(\bp-b)(X).
+% \label{eq:basic-correction-moment}
+% \end{equation}
+
+\section{Structural properties of the bias estimand.} Let $\mathcal{B} \subset L_2(S,A)$.
+Let $T_P : L_2(S) \to \mathcal{B}$ be the operator that maps any $f : \mathcal{S} \to \mathbb{R}$ to $\arg\min_{b \in \mathcal{B}}  \mathbb{E}_P \left[ (f(S') - b(S,A))^2 \right]$.
+
+
+Fix a linear correction class
+$\Bclass\subset L_2(\mu)$, and let
+\begin{equation}
+    \bfun_P \equiv \bfun_{\Bclass}
+    \in
+    \argmin_{\bfun\in\Bclass}
+    R_P(\bfun),
+    \qquad
+    R_P(\bfun)
+    :=
+    \frac12 P\!\left[T_P(\tdres{\bfun})(\State,\Action)^2\right].
+    \label{eq:projected-correction-def}
+\end{equation}
+The projected value target is
+\begin{equation}
+    \Psi_{\Bclass}(P)
+    :=
+    \Vtilpi+\LinFunc^\pi(\bfun_P).
+    \label{eq:projected-value-target-def}
+\end{equation}
+
+For $h\in\Bclass$, write
+\begin{align}
+    \Delta_h^\pi(Z)
+    \defn
+    h(\State,\Action)-\discount h(\NextState,\pi),
+    \qquad
+    (\DiscShift h)(\State,\Action)
+    =
+    T_P\{\Delta_h^\pi(Z)\}(\State,\Action).
+    \label{eq:discshift-observed-def}
+\end{align}
+
+\begin{theorem}\label{thm:eif-projected-value}
+Assume that $\bfun_P$ exists and that the linear functional
+$h\mapsto \LinFunc^\pi(h)$ admits a Riesz representer $d_P\in\Bclass$ with respect to the Fisher inner product, i.e.
+\begin{equation}
+    P\!\left[
+        (\DiscShift h)(\State,\Action)
+        (\DiscShift d_P)(\State,\Action)
+    \right]
+    =
+    \LinFunc^\pi(h),
+    \qquad
+    \forall h\in\Bclass .
+    \label{eq:hessian-riesz-direction}
+\end{equation}
+Let
+\[g_P\defn T_P(\tdres{\bfun_P})(\State,\Action).
+\]
+Then the efficient influence function of
+$\Psi_{\Bclass}(P)$ in the observed-data model with fixed marginal law
+$\mu$ of $(\State,\Action)$ is
+\begin{align}
+    \EIF_P(Z)
+    &=
+    \{\tdres{\bfun_P}(Z)-g_P(\State,\Action)\}
+    (\DiscShift d_P)(\State,\Action)
+    +
+    g_P(\State,\Action)
+    \{\Delta_{d_P}^\pi(Z)-(\DiscShift d_P)(\State,\Action)\}
+    \nonumber\\
+    &=
+    \{\tdres{\bfun_P}(Z)-T_P(\tdres{\bfun_P})(\State,\Action)\}
+    (\DiscShift d_P)(\State,\Action)
+    \nonumber\\
+    &\qquad
+    -
+    \discount\,T_P(\tdres{\bfun_P})(\State,\Action)
+    \Big[
+        d_P(\NextState,\pi)
+        -
+        T_P\{d_P(\NextState,\pi)\}(\State,\Action)
+    \Big].
+    \label{eq:canonical-eif}
+\end{align}
+In the well-specified case,
+$T_P(\tdres{\bfun_P})(\State,\Action)=0$, this reduces to
+\begin{equation}
+    \EIF_P(Z)
+    =
+    \tdres{\bfun_P}(Z)
+    (\DiscShift d_P)(\State,\Action).
+    \label{eq:eif-well-specified}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+
+For $g_{\bfun}(X)\defn T_P(\tdres{\bfun})(X)$, define
+\begin{equation}
+    \ell^{\perp}_P(\bfun)(Z)
+    :=
+    g_{\bfun}(\State,\Action)\,\tdres{\bfun}(Z)
+    -
+    \frac12 g_{\bfun}(\State,\Action)^2 .
+    \label{eq:orth-loss-def}
+\end{equation}
+Then
+\begin{equation}
+    P\ell^{\perp}_P(\bfun)
+    =
+    \frac12 P[g_{\bfun}(\State,\Action)^2]
+    =
+    R_P(\bfun).
+    \label{eq:orth-loss-risk-identity}
+\end{equation}
+Moreover, this loss is Neyman-orthogonal in the nuisance regression
+$g_{\bfun}=T_P(\tdres{\bfun})$, since for any square-integrable
+$u(\State,\Action)$,
+\begin{align}
+    \partial_{\bar g}
+    P\!\left[
+        \bar g(\State,\Action)\tdres{\bfun}(Z)
+        -\frac12\bar g(\State,\Action)^2
+    \right]_{\bar g=g_{\bfun}}[u]
+    =
+    P\!\left[
+        \{\tdres{\bfun}(Z)-g_{\bfun}(\State,\Action)\}
+        u(\State,\Action)
+    \right]
+    =
+    0.
+\end{align}
+
+\paragraph{Hessian--Riesz direction.}
+A direct calculation gives
+\begin{equation}
+    \partial_{\bfun\bfun}^2
+    P\ell_P^\perp(\bfun_P)[h_1,h_2]
+    =
+    P\!\left[
+        (\DiscShift h_1)(\State,\Action)
+        (\DiscShift h_2)(\State,\Action)
+    \right].
+    \label{eq:expected-hessian}
+\end{equation}
+By assumption, the linear functional $h\mapsto \LinFunc^\pi(h)$ admits a
+Hessian--Riesz representer $d_P\in\Bclass$, as in
+\eqref{eq:hessian-riesz-direction}. Equivalently, $d_P$ is the
+weak-norm Riesz representer of $\LinFunc^\pi$ under the Bellman inverse
+operator $h\mapsto \DiscShift h=T_P\Delta_h^\pi$, in the sense of
+\citet[Remark~2]{shen2026instrumental}.
+Also, for any $g(\State,\Action)\in L_2(\mu)$,
+\begin{equation}
+    P\!\left[
+        g(\State,\Action)\Delta_d^\pi(Z)
+    \right]
+    =
+    P\!\left[
+        g(\State,\Action)(\DiscShift d)(\State,\Action)
+    \right].
+    \label{eq:observable-bilinear-identity}
+\end{equation}
+
+\paragraph{EIF by autoDML.}
+Apply \citet[Theorem~2]{van2025automatic} with
+\begin{align}
+    \theta_P=\bfun_P,
+    \qquad
+    \ell_{\eta_P}=\ell_P^\perp,
+    \qquad
+    \psi_P(\bfun)=\Vtilpi+\LinFunc^\pi(\bfun),
+    \qquad
+    \alpha_P=d_P .
+\end{align}
+Since $\psi_P(\bfun)$ is represented by the $Z$-constant map
+$m(Z,\bfun)\equiv \Vtilpi+\LinFunc^\pi(\bfun)$, the direct term
+$m(Z,\bfun_P)-\Psi_{\Bclass}(P)$ in the autoDML EIF formula is zero.
+Thus the unrestricted-law gradient is
+\begin{equation}
+    \EIFtil_P(Z)
+    =
+    -\partial_{\bfun}\ell_P^\perp(\bfun_P)[d_P].
+    \label{eq:raw-eif-autodml}
+\end{equation}
+The directional derivative is given by
+\begin{equation}
+    -\partial_{\bfun}\ell_P^\perp(\bfun)[h]
+    =
+    \{\tdres{\bfun}(Z)-g_{\bfun}(\State,\Action)\}
+    (\DiscShift h)(\State,\Action)
+    +
+    g_{\bfun}(\State,\Action)\Delta_h^\pi(Z).
+    \label{eq:orth-loss-first-derivative-short}
+\end{equation}
+Therefore, with $g_P\defn g_{\bfun_P}=T_P(\tdres{\bfun_P})$,
+\begin{equation}
+    \EIFtil_P(Z)
+    =
+    \{\tdres{\bfun_P}(Z)-g_P(\State,\Action)\}
+    (\DiscShift d_P)(\State,\Action)
+    +
+    g_P(\State,\Action)\Delta_{d_P}^\pi(Z).
+    \label{eq:raw-eif}
+\end{equation}
+
+Finally, our observed-data model fixes the marginal law $\mu$ of
+$(\State,\Action)$.  Hence its tangent space is
+\begin{align}
+    \mathcal T(P)
+    =
+    \left\{
+        s\in L_2^0(P):
+        \E_P[s(Z)\mid \State,\Action]=0
+    \right\},
+\end{align}
+and the canonical gradient is the $L_2(P)$-projection of
+$\EIFtil_P$ onto $\mathcal T(P)$:
+\begin{align}
+    \EIF_P(Z)
+    =
+    \EIFtil_P(Z)-\E_P[\EIFtil_P(Z)\mid \State,\Action].
+\end{align}
+Since
+\begin{align}
+    \E_P[\EIFtil_P(Z)\mid \State,\Action]
+    =
+    g_P(\State,\Action)(\DiscShift d_P)(\State,\Action),
+\end{align}
+we obtain
+\begin{align*}
+    \EIF_P(Z)
+    &=
+    \{\tdres{\bfun_P}(Z)-g_P(\State,\Action)\}
+    (\DiscShift d_P)(\State,\Action)
+    +
+    g_P(\State,\Action)
+    \{\Delta_{d_P}^\pi(Z)-(\DiscShift d_P)(\State,\Action)\}
+    \\
+    &=
+    \{\tdres{\bfun_P}(Z)-T_P(\tdres{\bfun_P})(\State,\Action)\}
+    (\DiscShift d_P)(\State,\Action)
+    \\
+    &\qquad
+    -
+    \discount\,T_P(\tdres{\bfun_P})(\State,\Action)
+    \Big[
+        d_P(\NextState,\pi)
+        -
+        T_P\{d_P(\NextState,\pi)\}(\State,\Action)
+    \Big],
+\end{align*}
+which proves \eqref{eq:canonical-eif}. In the well-specified case,
+$T_P(\tdres{\bfun_P})(\State,\Action)=0$, so this reduces to
+\eqref{eq:eif-well-specified}.
+\end{proof}
+
+% \newpage
+% \section{Projection estimand and EIF.}
+% Define the conditional expectation operator $T_p f:= \E[f\mid S,A]$. Fix a linear correction class $\cB\subset L_2(\mu)$, define the projected correction parameter by (projection estimand)
+% \begin{equation}
+%     \bfun_{\Bclass}
+%     \in
+%     \argmin_{\bfun\in\Bclass}
+%     R(\bfun),
+%     \qquad
+%     R(\bfun)
+%     :=
+%     \frac12 P\big[T_p(\eta_\bfun)(S,A)^2\big].
+%     \label{eq:projected-correction-def}
+% \end{equation}
+% Then the correction on the value target resulting from $\bfun_{\Bclass}$ is
+% \begin{equation}
+%     \Psi_{\Bclass}(P)
+%     :=
+%     \Vtilpi+\LinFunc^\pi(\bfun_{\Bclass}).
+%     \label{eq:projected-value-target-def}
+% \end{equation}
+% If the function class $\cB$ is well-specified for the true correction, that is, if $\bp\in\cB$, then $T_p(\eta_{\bfunpi})=0$, $\bfun_{\Bclass}=\bfunpi$, and
+% $\Psi_{\Bclass}(P)=\Vpi$. In general, $b_P$ is the Bellman-residual projection of the simulator correction.
+
+% Under correction specification of $\Bclass$, the value of the target policy.
+
+% \paragraph{Step 1: orthogonalized loss.}
+% Fix a candidate $\bfun\in\Bclass$. We can rewrite the conditional expectation as
+% \begin{align}
+% T_P(\eta_{\bfun})
+% \in
+% \argmin_{g}
+% P\left[\frac12\big(\eta_{\bfun}(Z)-g(\State,\Action)\big)^2\right].
+% \end{align}
+
+% For any perturbation $b'(\State,\Action)$,
+% \begin{align}
+% \partial_g R(b)[b']
+% =
+% P\big[T_p(\eta_\bfun)(S,A)b'(\State,\Action)\big],
+% \end{align}
+% so the $L_2(\mu)$ Riesz representer is simply
+% $\alpha_{\bfun}=T_p(\eta_\bfun)$. Therefore the influence correction for the nuisance
+% regression is
+% \begin{equation}
+%     \chi^{R}_{\bfun}(Z)
+%     :=
+%     T_p(\eta_\bfun)(\State,\Action)
+%     \Big(\eta_{\bfun}(Z)-T_p(\eta_\bfun)(\State,\Action)\Big).
+%     \label{eq:chiR-def}
+% \end{equation}
+% Adding this correction to the target risk yields the orthogonalized loss
+% \begin{align}
+%     \ell^{\perp}(\bfun)(Z)
+%     &:=
+%     \frac12 T_p(\eta_\bfun)(\State,\Action)^2
+%     +
+%     \chi^R_{t,\bfun}(Z)
+%     \nonumber\\
+%     &=
+%     T_p(\eta_\bfun)(\State,\Action)\,\eta_{\bfun}(Z)
+%     -
+%     \frac12 T_p(\eta_\bfun)(\State,\Action)^2.
+%     \label{eq:orth-loss-def}
+% \end{align}
+% Moreover,
+% \begin{equation}
+%     P\big[\ell_t^{\perp}(\bfun)\big]
+%     =
+%     \frac12 P\big[T_p(\eta_\bfun)(\State,\Action)^2\big]
+%     =R_t(\bfun),
+%     \label{eq:orth-loss-risk-identity}
+% \end{equation}
+% and the loss is Neyman-orthogonal in the nuisance $T_p(\eta_\bfun)$ since, for every square-integrable $u(\State,\Action)$,
+% \begin{align}
+%     \partial_{\bar\eta}
+%     P\Big[
+%         \bar\eta\,\eta_{\bfun}-\frac12\bar\eta^2
+%     \Big]_{\bar\eta=T_p(\eta_\bfun)}[u]
+%     &=
+%     P\Big[
+%         \big(\eta_{\bfun}(Z)-T_p(\eta_\bfun)(\State,\Action)\big)u(\State,\Action)
+%     \Big]
+%     \nonumber\\
+%     &=0.
+%     \label{eq:orth-loss-orthogonality}
+% \end{align}
+% %Thus the nuisance enters only at second order after orthogonalization.
+
+% \paragraph{Step 2: FOC, Hessian, and EIF.}
+% For any direction $h\in\Bclass$, define the directional increment
+% \begin{align}
+% \delta_h(Z)
+% \defn
+% \partial_{\bfun}\tdres{\bfun}(Z)[h]
+% =
+% -h(\State,\Action)+\discount h(\NextState,\pi).
+% \end{align}
+% Then
+% \begin{equation}
+%     T_P(\delta_h)(\State,\Action)
+%     =
+%     -(\DiscShift h)(\State,\Action).
+%     \label{eq:Tdelta-Gamma}
+% \end{equation}
+
+% Since
+% \begin{align}
+% \ell^\perp(\bfun)(Z)
+% =
+% T_P(\tdres{\bfun})(\State,\Action)\,\tdres{\bfun}(Z)
+% -\frac12 T_P(\tdres{\bfun})(\State,\Action)^2,
+% \end{align}
+% the chain rule yields
+% \begin{align}
+%     \partial_{\bfun}\ell^\perp(\bfun)[h]
+%     &=
+%     \big(\partial_{\bfun} T_P(\tdres{\bfun})[h]\big)\,\tdres{\bfun}
+%     +
+%     T_P(\tdres{\bfun})\,\partial_{\bfun}\tdres{\bfun}[h]
+%     -
+%     T_P(\tdres{\bfun})\,\partial_{\bfun} T_P(\tdres{\bfun})[h]
+%     \nonumber\\
+%     &=
+%     T_P(\delta_h)\,\tdres{\bfun}
+%     +
+%     T_P(\tdres{\bfun})\,\delta_h
+%     -
+%     T_P(\tdres{\bfun})\,T_P(\delta_h)
+%     \nonumber\\
+%     &=
+%     \big(\tdres{\bfun}-T_P(\tdres{\bfun})\big)\,T_P(\delta_h)
+%     +
+%     T_P(\tdres{\bfun})\,\delta_h .
+%     \label{eq:orth-loss-first-derivative}
+% \end{align}
+% Equivalently, using \eqref{eq:Tdelta-Gamma},
+% \begin{equation}
+%     -\partial_{\bfun}\ell^\perp(\bfun)[h]
+%     =
+%     \tdres{\bfun}(Z)\,(\DiscShift h)(\State,\Action)
+%     -
+%     \discount\,T_P(\tdres{\bfun})(\State,\Action)
+%     \Big(
+%         h(\NextState,\pi)
+%         -
+%         T_P[h(\NextState,\pi)](\State,\Action)
+%     \Big).
+%     \label{eq:orth-loss-first-derivative-gamma}
+% \end{equation}
+
+
+% \subparagraph{Hessian}
+% Differentiating once more, for any $h_1,h_2\in\Bclass$,
+% \begin{align}
+%     \partial_{\bfun\bfun}\ell^\perp(\bfun)[h_1,h_2]
+%     &=
+%     T_P(\delta_{h_1})\,\delta_{h_2}
+%     +
+%     T_P(\delta_{h_2})\,\delta_{h_1}
+%     -
+%     T_P(\delta_{h_1})\,T_P(\delta_{h_2}).
+%     \label{eq:pointwise-hessian}
+% \end{align}
+% Taking expectations,
+% \begin{align}
+%     P\!\left[
+%         \partial_{\bfun\bfun}\ell^\perp(\bfun)[h_1,h_2]
+%     \right]
+%     &=
+%     P\!\left[
+%         T_P(\delta_{h_1})\,T_P(\delta_{h_2})
+%     \right]
+%     \nonumber\\
+%     &=
+%     P\!\left[
+%         (\DiscShift h_1)(\State,\Action)\,
+%         (\DiscShift h_2)(\State,\Action)
+%     \right].
+%     \label{eq:expected-hessian}
+% \end{align}
+
+% Let $d_P$ denote the Hessian-Riesz direction associated with the target
+% $\Psi_{\Bclass}(P)=\Vtilpi+\LinFunc^\pi(\bfun_P)$, i.e.
+% \begin{equation}
+%     P\!\left[
+%         (\DiscShift h)(\State,\Action)\,
+%         (\DiscShift d_P)(\State,\Action)
+%     \right]
+%     =
+%     \LinFunc^\pi(h)
+%     \qquad
+%     \forall h\in\Bclass.
+%     \label{eq:hessian-riesz-direction}
+% \end{equation}
+% Equivalently, $d_P$ is the Riesz representer of the value functional
+% $\LinFunc^\pi$ under the Hessian semi-inner product
+% \begin{align}
+%     \langle h_1,h_2\rangle_{F,P}
+%     =
+%     P\!\left[
+%         (\DiscShift h_1)(\State,\Action)
+%         (\DiscShift h_2)(\State,\Action)
+%     \right].
+% \end{align}
+% Then, for every $g(\State,\Action)\in L_2(\mu)$,
+% \begin{equation}
+%     P\!\left[
+%         g(\State,\Action)\Delta_\pi d(Z)
+%     \right]
+%     =
+%     P\!\left[
+%         g(\State,\Action)(\DiscShift d)(\State,\Action)
+%     \right].
+%     \label{eq:observable-bilinear-identity}
+% \end{equation}
+
+
+% \subparagraph{EIF}
+% %Define $g_P\defn T_P(\tdres{\bfun_P})$. 
+% Then the raw gradient-based score is
+% \begin{align}
+%     \EIFtil_P(Z)
+%     &\defn
+%     -\partial_{\bfun}\ell^\perp(\bfun_P)[d_P]
+%     \nonumber\\
+%     &=
+%     \tdres{\bfun_P}(Z)\,(\DiscShift d_P)(\State,\Action)
+%     -
+%     \discount\,T_P(\tdres{\bfun_P})(\State,\Action)
+%     \Big(
+%         d_P(\NextState,\pi)
+%         -
+%         T_P[d_P(\NextState,\pi)](\State,\Action)
+%     \Big).
+%     \label{eq:raw-eif}
+% \end{align}
+% The raw gradient $\EIFtil_P$ need not belong to the tangent space of the semiparametric
+% model. Given the marginal law of $(\State,\Action)$ is held fixed, the tangent
+% space is
+% \begin{align}
+% \mathcal T(P)
+% =
+% \left\{
+% s\in L_2^0(P): \E_P[s(Z)\mid \State,\Action]=0
+% \right\},
+% \end{align}
+% so the canonical efficient influence function is the orthogonal projection of
+% $\EIFtil_P$ onto $\mathcal T(P)$, obtained by subtracting its
+% $(\State,\Action)$-conditional mean. Since
+% \begin{align*}
+% \E_P[\EIFtil_P(Z)\mid \State,\Action]
+% &=
+% \E_P[\tdres{\bfun_P}(Z)\mid \State,\Action]\,
+% (\DiscShift d_P)(\State,\Action)
+% \\
+% &\qquad
+% -
+% \discount\,T_P(\tdres{\bfun_P})(\State,\Action)\,
+% \E_P\!\left[
+% d_P(\NextState,\pi)-T_P[d_P(\NextState,\pi)](\State,\Action)
+% \mid \State,\Action
+% \right]
+% \\
+% &=
+% T_P(\tdres{\bfun_P})(\State,\Action)\,
+% (\DiscShift d_P)(\State,\Action),
+% \end{align*}
+% we obtain
+% \begin{align}
+% \EIF_P(Z)
+% &=\EIFtil_P(Z)-\E_P[\EIFtil_P(Z)\mid \State,\Action]=\EIFtil_P(Z)-
+% T_P(\tdres{\bfun_P})(\State,\Action)\,
+% (\DiscShift d_P)(\State,\Action).\nonumber\\
+% &=
+% \big(
+%     \tdres{\bfun_P}(Z)-T_P(\tdres{\bfun_P})(\State,\Action)
+% \big)
+% (\DiscShift d_P)(\State,\Action)
+% \nonumber\\
+% &\qquad\label{eq:canonical-eif}
+% -\discount\,T_P(\tdres{\bfun_P})(\State,\Action)
+% \Big(
+%     d_P(\NextState,\pi)
+%     -
+%     T_P[d_P(\NextState,\pi)](\State,\Action)
+% \Big).
+% \end{align}
+% In the well-specified case, $T_P(\tdres{\bfun_P})(\State,\Action)=0$,
+% so \eqref{eq:canonical-eif} reduces to
+% \begin{equation}
+%     \EIF_P(Z)
+%     =
+%     \tdres{\bfun_P}(Z)\,(\DiscShift d_P)(\State,\Action).
+%     \label{eq:eif-well-specified}
+% \end{equation}
+
+
+
+\section{Estimation}
+\subsection{Double Minimax characterization of the Hessian--Riesz}
+\begin{proposition}
+\label{prop:hessian-norm-minimax}
+For every $d\in\Bclass$ with $\DiscShift d\in L_2(\mu)$,
+\begin{equation}
+    \frac12
+    P\!\left[
+        (\DiscShift d)(\State,\Action)^2
+    \right]
+    =
+    \sup_{g\in L_2(\mu)}
+    \left\{
+        P\!\left[
+            g(\State,\Action)\Delta_\pi d(Z)
+        \right]
+        -
+        \frac12
+        P\!\left[
+            g(\State,\Action)^2
+        \right]
+    \right\}.
+    \label{eq:hessian-norm-variational-L2}
+\end{equation}
+The unique maximizer over $L_2(\mu)$ is
+\begin{align}
+    g_d^\star(\State,\Action)
+    =
+    (\DiscShift d)(\State,\Action).
+\end{align}
+Consequently, any minimizer of
+\begin{equation}
+    d
+    \mapsto
+    \frac12
+    P\!\left[
+        (\DiscShift d)(\State,\Action)^2
+    \right]
+    -
+    \LinFunc^\pi(d)
+    \label{eq:hessian-riesz-primal-objective}
+\end{equation}
+over $d\in\Bclass$ satisfies the Hessian--Riesz equation
+\eqref{eq:hessian-riesz-direction}.
+\end{proposition}
+
+\begin{proof}
+For fixed $d$, by \eqref{eq:observable-bilinear-identity},
+\begin{align}
+    P\!\left[
+        g(\State,\Action)\Delta_\pi d(Z)
+    \right]
+    =
+    P\!\left[
+        g(\State,\Action)(\DiscShift d)(\State,\Action)
+    \right].
+\end{align}
+Therefore,
+\begin{align*}
+    &P\!\left[
+        g(\State,\Action)(\DiscShift d)(\State,\Action)
+    \right]
+    -
+    \frac12
+    P[g(\State,\Action)^2]
+    \\
+    &\qquad
+    =
+    \frac12
+    P[(\DiscShift d)(\State,\Action)^2]
+    -
+    \frac12
+    P[
+        \{g(\State,\Action)-(\DiscShift d)(\State,\Action)\}^2
+    ].
+\end{align*}
+Taking the supremum over $g\in L_2(\mu)$ gives
+\eqref{eq:hessian-norm-variational-L2}, and the maximizer is
+$g_d^\star=\DiscShift d$.
+
+Now define
+\begin{align}
+    J(d)
+    :=
+    \frac12
+    P[(\DiscShift d)^2]
+    -
+    \LinFunc^\pi(d).
+\end{align}
+For any direction $h\in\Bclass$,
+\begin{align}
+    \left.\frac{d}{dt}\right|_{t=0}J(d+th)
+    =
+    P[(\DiscShift d)(\DiscShift h)]
+    -
+    \LinFunc^\pi(h).
+\end{align}
+Thus every first-order minimizer satisfies
+\begin{align}
+    P[(\DiscShift d)(\DiscShift h)]
+    =
+    \LinFunc^\pi(h)
+    \qquad
+    \forall h\in\Bclass,
+\end{align}
+which is exactly the Hessian--Riesz equation.
+\end{proof}
+
+The preceding variational representation uses an $L_2(\mu)$ critic.  The next condition
+is the completeness condition under which the critic can be restricted to the same class
+$\Bclass$.
+
+\begin{assumption}[Bellman-shift completeness]
+\label{ass:bellman-shift-completeness}
+The class $\Bclass$ is a linear subspace of $L_2(\mu)$ and satisfies
+\begin{equation}
+    \DiscShift \Bclass
+    \subseteq
+    \overline{\Bclass}^{\,L_2(\mu)} .
+    \label{eq:bellman-shift-completeness}
+\end{equation}
+A sufficient condition is
+\begin{align}
+    T_P[d(\NextState,\pi)]\in \overline{\Bclass}^{\,L_2(\mu)}
+    \qquad
+    \forall d\in\Bclass,
+\end{align}
+because then
+\begin{align}
+    \DiscShift d
+    =
+    d-\discount T_P[d(\NextState,\pi)]
+    \in
+    \overline{\Bclass}^{\,L_2(\mu)} .
+\end{align}
+If $\Bclass$ is closed, this reduces to
+$\DiscShift\Bclass\subseteq\Bclass$.
+\end{assumption}
+
+\begin{proposition}
+\label{prop:hessian-riesz-minimax-B}
+Under Assumption~\ref{ass:bellman-shift-completeness}, the Hessian--Riesz direction
+$d_P$ can be characterized as
+\begin{equation}
+    d_P
+    \in
+    \argmin_{d\in\Bclass}
+    \sup_{g\in\Bclass}
+    \left\{
+        P\!\left[
+            g(\State,\Action)
+            \{d(\State,\Action)-\discount d(\NextState,\pi)\}
+        \right]
+        -
+        \frac12
+        P[g(\State,\Action)^2]
+        -
+        \LinFunc^\pi(d)
+    \right\}.
+    \label{eq:hessian-riesz-minimax-B}
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+For fixed $d\in\Bclass$, Proposition~\ref{prop:hessian-norm-minimax} gives
+\begin{align}
+    \sup_{g\in L_2(\mu)}
+    \left\{
+        P[g\Delta_\pi d]
+        -
+        \frac12P[g^2]
+    \right\}
+    =
+    \frac12P[(\DiscShift d)^2].
+\end{align}
+Moreover,
+\begin{align}
+    P[g\Delta_\pi d]
+    -
+    \frac12P[g^2]
+    =
+    \frac12P[(\DiscShift d)^2]
+    -
+    \frac12P[(g-\DiscShift d)^2].
+\end{align}
+Under Assumption~\ref{ass:bellman-shift-completeness},
+$\DiscShift d\in\overline{\Bclass}^{L_2(\mu)}$. Hence
+\begin{align}
+    \inf_{g\in\Bclass}
+    P[(g-\DiscShift d)^2]
+    =
+    0,
+\end{align}
+and therefore
+\begin{align}
+    \sup_{g\in\Bclass}
+    \left\{
+        P[g\Delta_\pi d]
+        -
+        \frac12P[g^2]
+    \right\}
+    =
+    \frac12P[(\DiscShift d)^2].
+\end{align}
+Substituting this into the primal Hessian--Riesz objective
+\eqref{eq:hessian-riesz-primal-objective} proves
+\eqref{eq:hessian-riesz-minimax-B}. 
+\end{proof}
+
+% \paragraph{Exact von Mises expansion.}
+% For $b,d\in\cB$, define the one-step map
+% \begin{equation}
+% \Phi_P(Z;b,d)
+% :=
+% \Vt+\Ls(b)
+% +
+% \eta_b(Z)\DiscShift d(X)
+% -
+% \gamma g_b(X)\{d(S',\pi)-(\Ps d)(X)\}.
+% \label{eq:score-map}
+% \end{equation}
+% Then
+% \begin{equation}
+% P\Phi_P(\cdot;b,d)-\Psi_{\cB}(P)
+% =
+% \E_\mu\Big[(\DiscShift d_P-\DiscShift d)(X)\,\DiscShift(b-b_P)(X)\Big].
+% \label{eq:exact-vm-population}
+% \end{equation}
+
+
+% For estimators $(\widehat b,\widehat d)$ evaluated on an independent fold,
+% \begin{align}
+% \Pn\Phi_P(\cdot;\widehat b,\widehat d)-\Psi_{\cB}(P)
+% &=(\Pn-P)\widetilde\varphi_P
+% +R_{1,n}(\widehat b,\widehat d)+R_{2,n}(\widehat b,\widehat d),
+% \label{eq:vm-expansion}\\
+% R_{1,n}(\widehat b,\widehat d)
+% &:=(\Pn-P)\{\Phi_P(\cdot;\widehat b,\widehat d)-\Phi_P(\cdot;b_P,d_P)\},
+% \nonumber\\begin{align}-0.25em]
+% R_{2,n}(\widehat b,\widehat d)
+% &:=\E_\mu\Big[(\DiscShift d_P-\DiscShift\widehat d)(X)\,\DiscShift(\widehat b-b_P)(X)\Big].
+% \nonumber
+% \end{align}
+
+% Under well-specification, \eqref{eq:exact-vm-population} becomes
+% \begin{align}
+% \frac{1}{1-\gamma}\E_\mu[(\widehat f-f_P)(X)\DiscShift(\bp-\widehat b)(X)].
+% \end{align}
+
+
+
+
+\paragraph{Double minimax characterization}
+
+
+The primary nuisance $b_P$ is the population minimax solution 
+\begin{equation}
+b_P\in\arg\min_{b\in\cB}\sup_{h\in L_2(\mu)}
+\left\{
+\E[h(X)\eta_b(Z)]-\frac12\E_\mu[h(X)^2]
+\right\},
+\label{eq:primal-minimax}
+\end{equation}
+
+
+
+\subsection{Specialization to linear function classes: double 2SLS}
+We now specialize the two minimax problems to finite-dimensional linear
+function classes. 
+
+Let
+\begin{align}
+    \Bclass
+    =
+    \left\{
+        b_\theta(s,a)=\phi(s,a)^\top\theta:
+        \theta\in\mathbb R^p
+    \right\},
+\end{align}
+where \(\phi:\mathcal S\times\mathcal A\to\mathbb R^p\).  Let the critic class be
+\begin{align}
+    \Hclass
+    =
+    \left\{
+        h_\lambda(s,a)=\psi(s,a)^\top\lambda:
+        \lambda\in\mathbb R^m
+    \right\},
+\end{align}
+where \(\psi:\mathcal S\times\mathcal A\to\mathbb R^m\). For \(b_\theta=\phi^\top\theta\) we have
+\begin{align}
+    \Delta_\pi b_\theta(Z)
+    =
+    \theta^\top\Delta_\pi\phi(Z),
+    \qquad
+    \tdres{b_\theta}(Z)
+    =
+    Y(Z)-\theta^\top\Delta_\pi\phi(Z).
+\end{align}
+Define the population matrices
+\begin{align}
+    \Sigma_\psi
+    &\defn
+    P[\psi(X)\psi(X)^\top],
+    \\
+    A
+    &\defn
+    P[\psi(X)\Delta_\pi\phi(Z)^\top],
+    \\
+    y
+    &\defn
+    P[\psi(X)Y(Z)].
+\end{align}
+Assume throughout this subsection that \(\Sigma_\psi\) is nonsingular. Also
+define
+\begin{align}
+    \ell
+    \defn
+    \LinFunc^\pi(\phi)
+    =
+    \E_{S_0\sim\nu_0}[\phi(S_0,\pi)].
+\end{align}
+
+\paragraph{Adjoint interpretation.}
+Let \(T_\pi\) denote the target-policy transition operator
+\begin{align}
+    (T_\pi f)(s,a)
+    :=
+    \E[f(S',\pi)\mid S=s,A=a],
+\end{align}
+and write
+\begin{align}
+    B
+    :=
+    I-\discount T_\pi.
+\end{align}
+Thus \(Bf=\DiscShift f\).  Let \(K^\pi\) be the state-action transition kernel
+under the target policy:
+\begin{align}
+    K^\pi((s,a),d s',d a')
+    :=
+    P_M(ds'\mid s,a)\pi(da'\mid s').
+\end{align}
+The \(L_2(\mu)\)-adjoint \(T_{\pi,\mu}^\star\) is defined by
+\begin{align}
+    \langle g,T_\pi f\rangle_\mu
+    =
+    \langle T_{\pi,\mu}^\star g,f\rangle_\mu,
+    \qquad
+    \langle g,f\rangle_\mu:=\E_\mu[g(X)f(X)].
+\end{align}
+For \(g\in L_2(\mu)\), define the pushed-forward signed measure
+\begin{align}
+    \nu_g(\cdot)
+    :=
+    \int g(x)\mu(dx)K^\pi(x,\cdot).
+\end{align}
+Whenever \(\nu_g\ll\mu\),
+\begin{align}
+    T_{\pi,\mu}^\star g
+    =
+    \frac{d\nu_g}{d\mu}
+    =
+    \frac{d\{(g\mu)K^\pi\}}{d\mu}.
+\end{align}
+Therefore
+\begin{align}
+    B_\mu^\star
+    =
+    I-\discount T_{\pi,\mu}^\star.
+\end{align}
+
+Let
+\begin{align}
+    \nu_0^\pi(ds,da)
+    :=
+    \nu_0(ds)\pi(da\mid s)
+\end{align}
+and let
+\begin{align}
+    d^\pi
+    :=
+    (1-\discount)\sum_{t\ge0}\discount^t\nu_0^\pi(K^\pi)^t
+\end{align}
+be the normalized discounted state-action occupancy measure.  If
+\(d^\pi\ll\mu\), define
+\begin{align}
+    w^\pi
+    :=
+    \frac{d^\pi}{d\mu}.
+\end{align}
+Since
+\begin{align}
+    d^\pi
+    =
+    (1-\discount)\nu_0^\pi
+    +
+    \discount d^\pi K^\pi,
+\end{align}
+we obtain the adjoint Bellman equation
+\begin{align}
+    B_\mu^\star w^\pi
+    =
+    (1-\discount)\frac{d\nu_0^\pi}{d\mu}.
+\end{align}
+Equivalently, for every test function \(f\),
+\begin{align}
+    \E_\mu[w^\pi(X)(Bf)(X)]
+    =
+    (1-\discount)\LinFunc^\pi(f).
+\end{align}
+Thus, in the unrestricted class, the effective representer for the normalized
+functional \((1-\discount)\LinFunc^\pi\) is the ordinary discounted occupancy
+ratio \(w^\pi\).  
+
+In a finite-dimensional class, the second 2SLS computes the projection of this
+adjoint representer onto the Bellman image of the feature class through \(\Hclass\).
+
+\begin{proposition}
+\label{prop:linear-double-2sls}
+Let $M:=A^\top\Sigma_\psi^{-1}A$, and assume \(M\) is nonsingular. Then:
+
+\begin{enumerate}[label=(\roman*)]
+\item The projected correction \(b_P=b_{\theta_P}\) is given by $\theta_P=M^{-1}A^\top\Sigma_\psi^{-1}y.$
+
+\item The projected
+Hessian--Riesz direction is given by $\alpha_{P}=M^{-1}\ell$.
+
+\item The representer is $f_{P}(X)
+    :=
+    \Pi_{\Hclass}B d_{\alpha_{P}}(X)
+    =
+    \psi(X)^\top
+    \Sigma_\psi^{-1}A
+    M^{-1}\ell.$
+
+which satisfies the equation
+\begin{align}
+    P\!\left[
+        f_{P}(X)\Delta_\pi h(Z)
+    \right]
+    =
+    \LinFunc^\pi(h),
+    \qquad
+    \forall h\in\Bclass.
+\end{align}
+If, in addition,
+\begin{align}
+    B\Bclass
+    \subseteq
+    \overline{\Hclass}^{\,L_2(\mu)},
+\end{align}
+then \(f_{P}=Bd_{\alpha_{P}}\), and
+\(d_{\alpha_{P}}\) is the exact Hessian--Riesz direction for
+\(\LinFunc^\pi\) on \(\Bclass\).
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+First consider the correction problem.  The projected correction is defined by
+\begin{align}
+    \theta_P
+    \in
+    \argmin_{\theta\in\mathbb R^p}
+    \sup_{\lambda\in\mathbb R^m}
+    \left\{
+        P[
+            h_\lambda(X)\tdres{b_\theta}(Z)
+        ]
+        -
+        \frac12P[h_\lambda(X)^2]
+    \right\}.
+\end{align}
+Substituting \(h_\lambda(X)=\psi(X)^\top\lambda\) and
+\(\tdres{b_\theta}(Z)=Y(Z)-\theta^\top\Delta_\pi\phi(Z)\), the inner objective is
+\begin{align}
+    \lambda^\top(y-A\theta)
+    -
+    \frac12\lambda^\top\Sigma_\psi\lambda.
+\end{align}
+The maximizer is
+\begin{align}
+    \lambda_\theta^\star
+    =
+    \Sigma_\psi^{-1}(y-A\theta),
+\end{align}
+and the profiled objective is
+\begin{align}
+    \frac12
+    (y-A\theta)^\top
+    \Sigma_\psi^{-1}
+    (y-A\theta).
+\end{align}
+The first-order condition is
+\begin{align}
+    A^\top\Sigma_\psi^{-1}(y-A\theta_P)=0.
+\end{align}
+Thus
+\begin{align}
+    \theta_P
+    =
+    (A^\top\Sigma_\psi^{-1}A)^{-1}
+    A^\top\Sigma_\psi^{-1}y
+    =
+    M^{-1}A^\top\Sigma_\psi^{-1}y.
+\end{align}
+
+Now consider the Hessian--Riesz problem.  For
+\(d_\alpha=\phi^\top\alpha\),
+\begin{align}
+    \Delta_\pi d_\alpha(Z)
+    =
+    \alpha^\top\Delta_\pi\phi(Z).
+\end{align}
+The \(L_2(\mu)\)-projection of \(Bd_\alpha\) onto \(\Hclass\) is
+\begin{align}
+    \Pi_{\Hclass}Bd_\alpha(X)
+    =
+    \psi(X)^\top\Sigma_\psi^{-1}
+    P[\psi(X)\Delta_\pi d_\alpha(Z)]
+    =
+    \psi(X)^\top\Sigma_\psi^{-1}A\alpha.
+\end{align}
+Hence
+\begin{align}
+    \|\Pi_{\Hclass}Bd_\alpha\|_{L_2(\mu)}^2
+    =
+    \alpha^\top A^\top\Sigma_\psi^{-1}A\alpha
+    =
+    \alpha^\top M\alpha.
+\end{align}
+The projected Riesz objective for the scaled functional
+\(\LinFunc^\pi\) is
+\begin{align}
+    J_{\Hclass}(\alpha)
+    =
+    \frac12
+    \|\Pi_{\Hclass}Bd_\alpha\|_{L_2(\mu)}^2
+    -
+    \LinFunc^\pi(d_\alpha)
+    =
+    \frac12\alpha^\top M\alpha-\alpha^\top\ell.
+\end{align}
+Equivalently,
+\begin{align}
+    \alpha_{P}
+    \in
+    \argmin_{\alpha\in\mathbb R^p}
+    \sup_{\lambda\in\mathbb R^m}
+    \left\{
+        \lambda^\top A\alpha
+        -
+        \frac12\lambda^\top\Sigma_\psi\lambda
+        -
+        \alpha^\top\ell
+    \right\}.
+\end{align}
+The first-order condition is
+\begin{align}
+    M\alpha_{P}=\ell,
+\end{align}
+and therefore
+\begin{align}
+    \alpha_{P}
+    =
+    M^{-1}\ell.
+\end{align}
+
+Finally, for any \(h=b_\beta=\phi^\top\beta\in\Bclass\),
+\begin{align*}
+    P[
+        f_{P}(X)\Delta_\pi h(Z)
+    ]
+    &=
+    P\!\left[
+        \psi(X)^\top\Sigma_\psi^{-1}A\alpha_{P}
+        \cdot
+        \beta^\top\Delta_\pi\phi(Z)
+    \right]
+    \\
+    &=
+    \beta^\top A^\top\Sigma_\psi^{-1}A\alpha_{P}
+    \\
+    &=
+    \beta^\top M\alpha_{P}
+    \\
+    &=
+    \beta^\top\ell
+    =
+    \LinFunc^\pi(h).
+\end{align*}
+This proves the projected adjoint/Riesz identity.  If
+\(B\Bclass\subseteq\overline{\Hclass}^{L_2(\mu)}\), the projection
+\(\Pi_{\Hclass}Bd_\alpha\) equals \(Bd_\alpha\) for every \(d_\alpha\in\Bclass\),
+so the projected identity is the exact Hessian--Riesz identity.
+\end{proof}
+
+\begin{corollary}[Linear well-specified homoskedastic bound]
+\label{cor:linear-wellspec-bound}
+Suppose \(b_\star\in\Bclass\), \(B\Bclass\subseteq\Hclass\), and
+\begin{align}
+    \eta_{b_\star}(Z)=\varepsilon,
+    \qquad
+    \E[\varepsilon\mid X]=0,
+    \qquad
+    \Var(\varepsilon\mid X)=\sigma^2.
+\end{align}
+Then the efficient influence function for the scaled value functional
+\(\LinFunc^\pi(b_\star)\), up to the known simulator value term, is
+\begin{align}
+    \varepsilon\, f_{P}(X),
+\end{align}
+and the corresponding variance bound is
+\begin{align}
+    \mathcal V
+    =
+    \sigma^2
+    P[f_{P}(X)^2]
+    =
+    \sigma^2
+    \ell^\top
+    M^{-1}
+    \ell.
+\end{align}
+\end{corollary}
+
+\begin{proof}
+Under well-specification, \(T_P(\eta_{b_\star})(X)=0\), so the canonical
+gradient reduces to
+\begin{align}
+    \eta_{b_\star}(Z)(Bd_{\alpha_{P}})(X).
+\end{align}
+By the exact Bellman-image condition,
+\begin{align}
+    Bd_{\alpha_{P}}=f_{P}.
+\end{align}
+Thus the efficient influence function is
+\begin{align}
+    \varepsilon f_{P}(X).
+\end{align}
+Since \(\Var(\varepsilon\mid X)=\sigma^2\),
+\begin{align}
+    \Var\{\varepsilon f_{P}(X)\}
+    =
+    \sigma^2 P[f_{P}(X)^2].
+\end{align}
+Finally,
+\begin{align}
+    P[f_{P}(X)^2]
+    =
+    \alpha_{P}^\top
+    M
+    \alpha_{P}
+    =
+    \ell^\top M^{-1}\ell.
+\end{align}
+\end{proof}
+
+\section{A toy example with an arbitrarily large efficiency gap}
+\label{sec:toy-efficiency-gap}
+
+We now give a simple example where the efficiency gap between ordinary offline
+OPE and simulator-aided OPE is arbitrarily large.  Intuitively, the example is constructed such that that ordinary offline OPE must estimate a feature that occurs with only small probability, whereas the
+simulator removes this feature from the correction problem.
+
+\paragraph{Construction}
+
+Let the state be
+\begin{align}
+    \State=(U,X),
+    \qquad
+    U\in\{0,1\},
+    \qquad
+    X\in\mathbb R^d,
+\end{align}
+and let the action space be \(\mathcal A=\{0,1\}\).  The target policy
+\(\pi_e\) depends only on \(X\):
+\begin{align}
+    \pi_e(a\mid U,X)=\pi_e(a\mid X).
+\end{align}
+Fix \(\rho\in(0,1)\).  Under both the initial distribution and the behavior
+state-action distribution, assume
+\begin{align}
+    \nu_0(U=1)=\mu(U=1)=\rho.
+\end{align}
+Let the marginal law of \(X\) be a fixed distribution \(P_X\), independent of
+\(\rho\).  Under \(\mu\), conditional on \(X\), the action is drawn from a
+behavior policy \(\pi_b(\cdot\mid X)\).  The conditional law of \((X,A)\) given
+\(U\) is the same for \(U=0\) and \(U=1\), and is independent of \(\rho\).
+
+The transition is deterministic:
+\begin{align}
+    U^+=1,
+    \qquad
+    X^+=X.
+\end{align}
+The true reward is
+\begin{align}
+    R
+    =
+    \beta_0 U+\beta^\top\widetilde\phi(A,X)+\varepsilon,
+    \qquad
+    \E[\varepsilon\mid S,A]=0,
+    \qquad
+    \Var(\varepsilon\mid S,A)=\sigma^2,
+\end{align}
+whereas the simulator reward is
+\begin{align}
+    \widetilde R
+    =
+    \beta_0 U.
+\end{align}
+Thus the simulator captures the entire \(U\)-dependent baseline but misses the
+contextual reward \(\beta^\top\widetilde\phi(A,X)\).
+
+Define
+\begin{align}
+    \widetilde\phi_e(X)
+    :=
+    \E_{A\sim\pi_e(\cdot\mid X)}
+    [\widetilde\phi(A,X)].
+\end{align}
+Also define
+\begin{align}
+    q_U(U)
+    :=
+    \frac{\discount+(1-\discount)U}{1-\discount}
+\end{align}
+and
+\begin{align}
+    \phi(A,X)
+    :=
+    \widetilde\phi(A,X)
+    +
+    \frac{\discount}{1-\discount}\widetilde\phi_e(X).
+\end{align}
+Since \(U^+=1\) and \(X^+=X\),
+\begin{align}
+    Q_{\widetilde M}^{\pi_e}((U,X),A)
+    =
+    \beta_0 q_U(U),
+\end{align}
+and
+\begin{align}
+    Q_M^{\pi_e}((U,X),A)
+    =
+    \beta_0 q_U(U)+\beta^\top\phi(A,X).
+\end{align}
+Therefore the simulator correction is
+\begin{align}
+    b_\star(S,A)
+    =
+    Q_M^{\pi_e}(S,A)-Q_{\widetilde M}^{\pi_e}(S,A)
+    =
+    \beta^\top\phi(A,X).
+\end{align}
+
+The simulator-aided correction class is therefore
+\begin{align}
+    \Bclass_{\mathrm{sim}}
+    =
+    \left\{
+        b_\beta(S,A)=\beta^\top\phi(A,X):
+        \beta\in\mathbb R^d
+    \right\}.
+\end{align}
+By contrast, ordinary offline OPE corresponds to not using the simulator, so
+the direct \(Q\)-class must include both the rare baseline feature and the
+contextual feature:
+\begin{align}
+    \Bclass_{\mathrm{off}}
+    =
+    \left\{
+        q_{\beta_0,\beta}(S,A)
+        =
+        \beta_0 q_U(U)+\beta^\top\phi(A,X):
+        \beta_0\in\mathbb R,\ \beta\in\mathbb R^d
+    \right\}.
+\end{align}
+
+
+Let \(B=I-\discount T_{\pi_e}\) be the target-policy Bellman-shift operator.
+Since \(U^+=1\),
+\begin{align}
+    (Bq_U)(U,X,A)
+    =
+    q_U(U)-\discount q_U(1)
+    =
+    U.
+\end{align}
+Also,
+\begin{align}
+    \phi(X,\pi_e)
+    =
+    \E_{A\sim\pi_e(\cdot\mid X)}[\phi(A,X)]
+    =
+    \frac{1}{1-\discount}\widetilde\phi_e(X),
+\end{align}
+and therefore
+\begin{align}
+    (B\phi)(U,X,A)
+    &=
+    \phi(A,X)-\discount \phi(X,\pi_e)
+    \nonumber\\
+    &=
+    \widetilde\phi(A,X)
+    +
+    \frac{\discount}{1-\discount}\widetilde\phi_e(X)
+    -
+    \frac{\discount}{1-\discount}\widetilde\phi_e(X)
+    \nonumber\\
+    &=
+    \widetilde\phi(A,X).
+    \label{eq:toy-Bphi}
+\end{align}
+Thus the simulator-aided correction class has Bellman image
+\begin{align}
+    B\Bclass_{\mathrm{sim}}
+    =
+    \operatorname{span}\{\widetilde\phi_1,\ldots,\widetilde\phi_d\},
+\end{align}
+whereas the ordinary offline class has Bellman image generated by
+\begin{align}
+    \begin{pmatrix}
+        U \\
+        \widetilde\phi(A,X)
+    \end{pmatrix}.
+\end{align}
+
+\begin{proposition}
+\label{prop:toy-efficiency-gap}
+Fix \(\discount\in(0,1)\).  Define
+\begin{align}
+    H
+    :=
+    \E_\mu[
+        \widetilde\phi(A,X)\widetilde\phi(A,X)^\top
+    ],
+    \qquad
+    \bar z
+    :=
+    \E_\mu[\widetilde\phi(A,X)],
+\end{align}
+and
+\begin{align}
+    m
+    :=
+    \E_{X\sim P_X}[\widetilde\phi_e(X)].
+\end{align}
+Assume \(H\) is nonsingular with eigenvalues bounded away from zero and
+infinity, and assume
+\begin{align}
+    0<c
+    \le
+    m^\top H^{-1}m
+    \le
+    C
+    <\infty,
+\end{align}
+where \(c,C\) do not depend on \(\rho\).  Then, for all sufficiently small
+\(\rho\), the normalized simulator-aided efficiency bound is
+\begin{align}
+    \mathcal V_{\mathrm{sim},\gamma}
+    =
+    \sigma^2 m^\top H^{-1}m
+    =
+    \Theta(\sigma^2),
+\end{align}
+whereas the normalized ordinary offline OPE efficiency bound is
+\begin{align}
+    \mathcal V_{\mathrm{off},\gamma}
+    =
+    \Theta\!\left(\frac{\sigma^2}{\rho}\right).
+\end{align}
+Consequently,
+\begin{align}
+    \frac{
+        \mathcal V_{\mathrm{off},\gamma}
+    }{
+        \mathcal V_{\mathrm{sim},\gamma}
+    }
+    =
+    \Theta\!\left(\frac1\rho\right).
+\end{align}
+The same ratio holds for the unnormalized value \(V^{\pi_e}\).
+\end{proposition}
+
+\begin{proof}
+We apply Corollary~\ref{cor:linear-wellspec-bound} with the normalized loading
+\begin{align}
+    \ell_\gamma
+    =
+    (1-\discount)
+    \E_{\nu_0^{\pi_e}}[\text{feature}(S,A)].
+\end{align}
+Both the simulator-aided correction class and the ordinary offline direct class
+are well-specified.  Moreover, since the transition is deterministic and the
+only observation noise is the reward noise,
+\begin{align}
+    \eta_{b_\star}(Z)=\varepsilon
+\end{align}
+in the simulator-aided problem, and similarly the Bellman residual at the true
+\(Q\)-function is \(\varepsilon\) in the ordinary offline problem.
+
+First consider simulator-aided OPE.  The feature is \(\phi(A,X)\), and by
+\eqref{eq:toy-Bphi} its Bellman image is \(\widetilde\phi(A,X)\).  Take the
+instrument vector to be
+\begin{align}
+    \psi_{\mathrm{sim}}(S,A)
+    =
+    \widetilde\phi(A,X).
+\end{align}
+Then
+\begin{align}
+    \Sigma_{\psi,\mathrm{sim}}
+    =
+    H,
+    \qquad
+    A_{\mathrm{sim}}
+    =
+    H,
+    \qquad
+    M_{\mathrm{sim}}
+    =
+    A_{\mathrm{sim}}^\top
+    \Sigma_{\psi,\mathrm{sim}}^{-1}
+    A_{\mathrm{sim}}
+    =
+    H.
+\end{align}
+The normalized value loading is
+\begin{align}
+    \ell_{\mathrm{sim},\gamma}
+    &=
+    (1-\discount)
+    \E_{\nu_0^{\pi_e}}[\phi(S,A)]
+    \nonumber\\
+    &=
+    (1-\discount)
+    \E_{X\sim P_X}
+    \left[
+        \widetilde\phi_e(X)
+        +
+        \frac{\discount}{1-\discount}\widetilde\phi_e(X)
+    \right]
+    \nonumber\\
+    &=
+    m.
+\end{align}
+Therefore
+\begin{align}
+    \mathcal V_{\mathrm{sim},\gamma}
+    =
+    \sigma^2
+    \ell_{\mathrm{sim},\gamma}^\top
+    M_{\mathrm{sim}}^{-1}
+    \ell_{\mathrm{sim},\gamma}
+    =
+    \sigma^2 m^\top H^{-1}m.
+\end{align}
+By assumption, this is \(\Theta(\sigma^2)\).
+
+Now consider ordinary offline OPE.  The direct feature vector is
+\begin{align}
+    \varphi_{\mathrm{off}}(S,A)
+    =
+    \begin{pmatrix}
+        q_U(U) \\
+        \phi(A,X)
+    \end{pmatrix}.
+\end{align}
+Its Bellman image is
+\begin{align}
+    B\varphi_{\mathrm{off}}(S,A)
+    =
+    \begin{pmatrix}
+        U \\
+        \widetilde\phi(A,X)
+    \end{pmatrix}.
+\end{align}
+Take the instrument vector to be this Bellman image:
+\begin{align}
+    \psi_{\mathrm{off}}(S,A)
+    =
+    \begin{pmatrix}
+        U \\
+        \widetilde\phi(A,X)
+    \end{pmatrix}.
+\end{align}
+Since the Bellman image is deterministic given \((S,A)\), the double-2SLS
+matrix is simply its second moment:
+\begin{align}
+    M_{\mathrm{off}}
+    =
+    \E_\mu
+    \left[
+        \begin{pmatrix}
+            U \\
+            \widetilde\phi(A,X)
+        \end{pmatrix}
+        \begin{pmatrix}
+            U \\
+            \widetilde\phi(A,X)
+        \end{pmatrix}^{\!\top}
+    \right].
+\end{align}
+Using \(\mu(U=1)=\rho\) and the fact that the conditional law of
+\(\widetilde\phi(A,X)\) given \(U\) does not depend on \(U\),
+\begin{align}
+    M_{\mathrm{off}}
+    =
+    \begin{pmatrix}
+        \rho & \rho\bar z^\top \\
+        \rho\bar z & H
+    \end{pmatrix}.
+\end{align}
+The normalized loading of the rare baseline feature is
+\begin{align}
+    \ell_{U,\gamma}
+    &=
+    (1-\discount)\E_{\nu_0^{\pi_e}}[q_U(U)]
+    \nonumber\\
+    &=
+    (1-\discount)
+    \left\{
+        (1-\rho)\frac{\discount}{1-\discount}
+        +
+        \rho\frac{1}{1-\discount}
+    \right\}
+    \nonumber\\
+    &=
+    \discount+(1-\discount)\rho.
+\end{align}
+The contextual loading is again \(m\). Hence
+\begin{align}
+    \ell_{\mathrm{off},\gamma}
+    =
+    \begin{pmatrix}
+        \discount+(1-\discount)\rho \\
+        m
+    \end{pmatrix}.
+\end{align}
+By Corollary~\ref{cor:linear-wellspec-bound},
+\begin{align}
+    \mathcal V_{\mathrm{off},\gamma}
+    =
+    \sigma^2
+    \ell_{\mathrm{off},\gamma}^\top
+    M_{\mathrm{off}}^{-1}
+    \ell_{\mathrm{off},\gamma}.
+\end{align}
+
+We now compute the quadratic form.  The Schur complement of \(H\) in
+\(M_{\mathrm{off}}\) is
+\begin{align}
+    S_\rho
+    =
+    \rho-\rho^2\bar z^\top H^{-1}\bar z
+    =
+    \rho\{1-\rho\bar z^\top H^{-1}\bar z\}.
+\end{align}
+For all sufficiently small \(\rho\), \(S_\rho>0\).  The block inverse formula
+gives
+\begin{align}
+    \ell_{\mathrm{off},\gamma}^\top
+    M_{\mathrm{off}}^{-1}
+    \ell_{\mathrm{off},\gamma}
+    &=
+    m^\top H^{-1}m
+    +
+    \frac{
+        \left[
+            \discount+(1-\discount)\rho
+            -
+            \rho\bar z^\top H^{-1}m
+        \right]^2
+    }{
+        \rho\{1-\rho\bar z^\top H^{-1}\bar z\}
+    }.
+    \label{eq:toy-offline-bound-exact}
+\end{align}
+As \(\rho\downarrow0\), the numerator in the second term converges to
+\(\discount^2\), while the denominator is of order \(\rho\).  Therefore
+\begin{align}
+    \ell_{\mathrm{off},\gamma}^\top
+    M_{\mathrm{off}}^{-1}
+    \ell_{\mathrm{off},\gamma}
+    =
+    \Theta\!\left(\frac1\rho\right),
+\end{align}
+and hence
+\begin{align}
+    \mathcal V_{\mathrm{off},\gamma}
+    =
+    \Theta\!\left(\frac{\sigma^2}{\rho}\right).
+\end{align}
+Combining this with
+\begin{align}
+    \mathcal V_{\mathrm{sim},\gamma}
+    =
+    \Theta(\sigma^2)
+\end{align}
+proves
+\begin{align}
+    \frac{
+        \mathcal V_{\mathrm{off},\gamma}
+    }{
+        \mathcal V_{\mathrm{sim},\gamma}
+    }
+    =
+    \Theta\!\left(\frac1\rho\right).
+\end{align}
+Since moving from the normalized value \((1-\discount)V^{\pi_e}\) to the
+unnormalized value \(V^{\pi_e}\) multiplies both bounds by the same factor
+\((1-\discount)^{-2}\), the same ratio holds for the unnormalized value.
+\end{proof}
+
+% \newpage
+
+% We now specialize the two minimax problems to finite-dimensional linear
+% function classes. This yields a pair of two-stage least-squares problems: one
+% for the projected correction $b_P$, and one for the Hessian--Riesz direction
+% $d_P$.
+
+% Let $\phi:\StateSpace\times\ActionSpace\to\mathbb R^p$ be a $p$-dimensional feature, and consider the linear correction class $\Bclass=\left\{b_\theta(s,a)=\phi(s,a)^\top\theta:
+% \theta\in\mathbb R^p\right\}.$
+
+% Let $\psi:\mathcal S\times\mathcal A\to\mathbb R^m$
+% be a vector of instrument. The critic class is $\Hclass=\left\{h_\lambda(s,a)=\psi(s,a)^\top\lambda:
+% \lambda\in\mathbb R^m\right\}.$
+
+
+% For $b_\theta(s,a)=\phi(s,a)^\top\theta$, $\Delta_{b_\theta}^{\pi}(Z)
+% = b_\theta(\State,\Action)-\gamma b_\theta(\NextState,\pi) =
+% \theta^\top\Delta_\pi\phi(Z),$ and $\tdres{b_\theta}(Z) = Y(Z)-\theta^\top\Delta_\pi\phi(Z)$. Define the population matrices
+% \begin{align}\Sigma_\psi\defn P[\psi(X)\psi(X)^\top], \end{align}
+% \begin{align}A \defn P[\psi(X)\Delta_\pi\phi(Z)^\top],\end{align}
+% and
+% \begin{align}
+%     y
+%     \defn
+%     P[\psi(X)Y(Z)].
+% \end{align}
+% Also define the value-loading vector
+% \begin{align}
+%     \ell
+%     \defn
+%     \mathcal L^\pi(\phi)
+%     =
+%     \E_{S_0\sim\nu_0}
+%     [
+%         \phi(S_0,\pi)
+%     ],
+% \end{align}
+% so that, for every $b_\theta\in\Bclass$,
+% \begin{align}
+%     \mathcal L^\pi(b_\theta)=\theta^\top\ell.
+% \end{align}
+
+% \paragraph{First 2SLS: projected correction.}
+% The projected correction $b_P=b_{\theta_P}$ is defined by
+% \begin{align}
+%     \theta_P
+%     \in
+%     \argmin_{\theta\in\mathbb R^p}
+%     \sup_{\lambda\in\mathbb R^m}
+%     \left\{
+%         P[
+%             h_\lambda(X)\tdres{b_\theta}(Z)
+%         ]
+%         -
+%         \frac12
+%         P[h_\lambda(X)^2]
+%     \right\}.
+% \end{align}
+% Substituting $h_\lambda(X)=\psi(X)^\top\lambda$ and
+% $\tdres{b_\theta}(Z)=Y(Z)-\theta^\top\Delta_\pi\phi(Z)$, the inner objective is
+% \begin{align}
+%     \lambda^\top(y-A\theta)
+%     -
+%     \frac12\lambda^\top\Sigma_\psi\lambda.
+% \end{align}
+% Assume $\Sigma_\psi$ is nonsingular. The inner maximizer is
+% \begin{align}
+%     \lambda_\theta^\star
+%     =
+%     \Sigma_\psi^{-1}(y-A\theta),
+% \end{align}
+% and the profiled objective is
+% \begin{align}
+%     \frac12
+%     (y-A\theta)^\top
+%     \Sigma_\psi^{-1}
+%     (y-A\theta).
+% \end{align}
+% Therefore
+% \begin{align}
+%     \theta_P
+%     \in
+%     \argmin_{\theta\in\mathbb R^p}
+%     \frac12
+%     (y-A\theta)^\top
+%     \Sigma_\psi^{-1}
+%     (y-A\theta).
+% \end{align}
+% If
+% \begin{align}
+%     M
+%     \defn
+%     A^\top\Sigma_\psi^{-1}A
+% \end{align}
+% is nonsingular, then
+% \begin{equation}
+%     \theta_P
+%     =
+%     M^{-1}A^\top\Sigma_\psi^{-1}y.
+%     \label{eq:theta-pop-2sls}
+% \end{equation}
+% This is the population two-stage least-squares coefficient from regressing
+% $Y(Z)$ on the Bellman feature increment $\Delta_\pi\phi(Z)$, using
+% $\psi(X)$ as instruments.
+
+% Equivalently, the projected conditional mean of the residual is
+% \begin{align}
+%     g_{\theta}(X)
+%     =
+%     \Pi_{\spanof(\psi)}
+%     T_P(\tdres{b_\theta})(X)
+%     =
+%     \psi(X)^\top\Sigma_\psi^{-1}(y-A\theta).
+% \end{align}
+% At $\theta=\theta_P$, the normal equation is
+% \begin{align}
+%     A^\top\Sigma_\psi^{-1}(y-A\theta_P)=0,
+% \end{align}
+% or equivalently,
+% \begin{align}
+%     P[
+%         g_{\theta_P}(X)
+%         \Delta_\pi b_h(Z)
+%     ]
+%     =
+%     0
+%     \qquad
+%     \forall b_h\in\Bclass .
+% \end{align}
+
+% \paragraph{Second 2SLS: Hessian--Riesz direction.}
+% Now write the Hessian--Riesz direction as
+% \begin{align}
+%     d_\alpha(s,a)=\phi(s,a)^\top\alpha.
+% \end{align}
+% The linear minimax characterization of $d_P=d_{\alpha_P}$ is
+% \begin{align}
+%     \alpha_P
+%     \in
+%     \argmin_{\alpha\in\mathbb R^p}
+%     \sup_{\lambda\in\mathbb R^m}
+%     \left\{
+%         P[
+%             h_\lambda(X)\Delta_\pi d_\alpha(Z)
+%         ]
+%         -
+%         \frac12P[h_\lambda(X)^2]
+%         -
+%         \mathcal L^\pi(d_\alpha)
+%     \right\}.
+% \end{align}
+% Because
+% \begin{align}
+%     \Delta_\pi d_\alpha(Z)
+%     =
+%     \alpha^\top\Delta_\pi\phi(Z),
+% \end{align}
+% the inner objective becomes
+% \begin{align}
+%     \lambda^\top A\alpha
+%     -
+%     \frac12\lambda^\top\Sigma_\psi\lambda
+%     -
+%     \alpha^\top\ell.
+% \end{align}
+% The inner maximizer is
+% \begin{align}
+%     \lambda_\alpha^\star
+%     =
+%     \Sigma_\psi^{-1}A\alpha,
+% \end{align}
+% and the profiled objective is
+% \begin{align}
+%     \frac12
+%     \alpha^\top A^\top\Sigma_\psi^{-1}A\alpha
+%     -
+%     \alpha^\top\ell.
+% \end{align}
+% Thus, if $M=A^\top\Sigma_\psi^{-1}A$ is nonsingular,
+% \begin{equation}
+%     \alpha_P
+%     =
+%     M^{-1}\ell.
+%     \label{eq:alpha-pop-2sls}
+% \end{equation}
+% This is the second two-stage least-squares problem. It uses the same first-stage
+% projection matrix as the correction estimator, but the right-hand side is the
+% value-loading vector $\ell$, rather than the outcome moment $A^\top
+% \Sigma_\psi^{-1}y$.
+
+% The corresponding projected Bellman shift of $d_{\alpha_P}$ is
+% \begin{align}
+%     q_{\alpha_P}(X)
+%     =
+%     \Pi_{\spanof(\psi)}
+%     T_P(\Delta_\pi d_{\alpha_P})(X)
+%     =
+%     \psi(X)^\top\Sigma_\psi^{-1}A\alpha_P.
+% \end{align}
+% Under the linear Bellman-shift completeness condition
+% \begin{align}
+%     \Gamma_{M,\pi}\Bclass
+%     \subseteq
+%     \overline{\Hclass}^{L_2(\mu)},
+% \end{align}
+% this projected shift coincides with the true shift:
+% \begin{align}
+%     q_{\alpha_P}(X)
+%     =
+%     (\Gamma_{M,\pi}d_{\alpha_P})(X).
+% \end{align}
+
+
+% \newpage
+\section{Toy example where the efficiency gap is arbitrarily bad}
+
+\subsection{Two-state deterministic MDP}
+In this subsection, as a proof of concept we give a toy example where the efficiency gap between the offline OPE and simulator-aided OPE can be arbitrarily large.
+\paragraph{Setup of the two-state toy example}
+Let the state be
+$$
+    \State=(U,X),
+    \qquad
+    U\in\{0,1\},
+    \qquad
+    X\in\mathbb R^d.
+$$
+The action space is $\mathcal A=\{0,1\}$.  The target policy is denoted by
+$\pi_e$, and we assume that it only depends on $X$: $\pi_e(a\mid U,X)=\pi_e(a\mid X).$
+
+
+Let the initial distribution be $\nu_0$ with $\nu_0(U=1)=\rho, \nu_0(U=0)=1-\rho$ and $\rho$ is close to $0$. Assume the data distribution $\mu(U=1)=\rho, \mu(U=0)=1-\rho$ and that the conditional distribution of $(X,A)$ given $U$ is the same for $U=0$ and $U=1$, and is independent of $\rho$.
+
+The transition is deterministic:
+$$U^+=1,\qquad X^+=X.$$
+
+Suppose the simulator captures the baseline $U$-dependent reward but misses a
+contextual reward.  For example, let
+$$
+    r((U,X),A)
+    =
+    \beta_0 U+\beta_1^\top \widetilde \phi(A,X) + \epsilon,
+    \qquad
+    \widetilde r((U,X),A)
+    =
+    \beta_0 U.
+$$
+where $\E[\epsilon\mid S,A]=0,\Var(\epsilon\mid S,A)=\sigma^2$.
+
+Let
+$$
+    \widetilde \phi_e(X)
+    :=
+    \E_{A\sim\pi_e(\cdot\mid X)}[\widetilde \phi(A,X)].
+$$
+We have
+\begin{align}
+Q^{\pi_e}((0,x),a) &= \beta_1^\top \tilde{\phi}(a,x) + \beta_0 \frac{\gamma}{1-\gamma} + \beta_1^\top \tilde{\phi}_e(x)\frac{\gamma}{1-\gamma}\\
+Q^{\pi_e}((1,x),a) &= \beta_1^\top \tilde{\phi}(a,x) + \beta_0 \frac{1}{1-\gamma} + \beta_1^\top \tilde{\phi}_e(x)\frac{\gamma}{1-\gamma}\\
+Q^{\mathrm{sim}}(0,a) &= \frac{\gamma}{1-\gamma} \beta_0\\
+Q^{\mathrm{sim}}(1,a) &= \frac{1}{1-\gamma} \beta_0
+\end{align}
+
+Thus
+$$
+    Q^{\pi_e}((U,X),A)-\widetilde Q^{\pi_e}((U,X),A)
+    =
+    \beta_1^\top
+    \left\{
+        \widetilde \phi(A,X)
+        +
+        \frac{\discount}{1-\discount}\widetilde \phi_e(X)
+    \right\}.
+$$
+Therefore, after defining the correction feature
+$$
+    \phi(A,X)
+    :=
+    \widetilde \phi(A,X)
+    +
+    \frac{\discount}{1-\discount}\widetilde \phi_e(X),
+$$
+and renaming $\beta_1$ as $\beta$, the simulator correction lies in the linear correction class
+$$\Fclass=
+    \left\{
+        \alpha_\beta(\State,\Action)
+        =
+        \beta^\top\phi(\State,\Action)
+        :
+        \beta\in\mathbb R^d
+    \right\}.$$
+
+
+\paragraph{Bellman transition operator and its adjoint.}
+Let $\mu$ denote the behavior state-action distribution.  For a function
+$f:\mathcal S\times\mathcal A\to\mathbb R$, define
+$$f(\state,\pi_e)
+    :=
+    \E_{A\sim\pi_e(\cdot\mid \state)}[f(\state,A)].
+$$
+Define the target-policy transition operator
+$$
+    (Tf)(\state,\action)
+    :=
+    \E\!\left[
+        f(\NextState,\pi_e)
+        \mid
+        \State=\state,\Action=\action
+    \right].
+$$
+Equivalently, if
+$$
+    K^{\pi_e}((\state,\action),d(\state',\action'))
+    :=
+    P(d\state'\mid \state,\action)\pi_e(d\action'\mid \state')
+$$
+is the state-action transition kernel under $\pi_e$, then
+$$
+    (Tf)(\state,\action)
+    =
+    \int f(\state',\action')K^{\pi_e}((\state,\action),d(\state',\action')).
+$$
+Define the discounted Bellman-shift operator as $B:=I-\discount T.$
+Thus
+$$
+    (Bf)(\state,\action)
+    =
+    f(\state,\action)
+    -
+    \discount
+    \E[f(\NextState,\pi_e)\mid \state,\action].
+$$
+
+We use the $L_2(\mu)$ inner product
+$$
+    \langle g,h\rangle_\mu
+    :=
+    \E_\mu[g(\State,\Action)h(\State,\Action)].
+$$
+The adjoint $T_\mu^\star$ is defined by
+$$
+    \langle g,Tf\rangle_\mu
+    =
+    \langle T_\mu^\star g,f\rangle_\mu
+    \qquad
+    \text{for all }f,g.
+$$
+
+For every $g\in L_2(\mu)$, define the pushed-forward signed measure
+$$
+    \nu_g(d\state',d\action')
+    :=
+    \int
+    g(\state,\action)
+    \mu(d\state,d\action)
+    K^{\pi_e}((\state,\action),d\state',d\action').
+$$
+Whenever $\nu_g\ll \mu$, we have
+\begin{align*}
+    \langle g,Tf\rangle_\mu
+    &=
+    \int
+    g(\state,\action)
+    \left\{
+        \int f(\state',\action')
+        K^{\pi_e}((\state,\action),d\state',d\action')
+    \right\}
+    \mu(d\state,d\action)
+    \\
+    &=
+    \int f(\state',\action')\nu_g(d\state',d\action')
+    \\
+    &=
+    \int f(\state',\action')
+    \frac{d\nu_g}{d\mu}(\state',\action')
+    \mu(d\state',d\action')
+    \\
+    &=
+    \langle T_\mu^\star g,f\rangle_\mu.
+\end{align*}
+Therefore the adjoint is 
+\begin{equation}
+    T_\mu^\star g
+    =
+    \frac{d\nu_g}{d\mu}
+    =
+    \frac{d\{(g\mu)K^{\pi_e}\}}{d\mu}.
+    \label{eq:T-adjoint-general}
+\end{equation}
+
+Consequently,
+$$B_\mu^\star=I-\discount T_\mu^\star.$$
+
+$\mu$ can be factorized as $ \mu(d\state,d\action)=p_\mu(\state)\pi_b(d\action\mid \state)d\state,$
+then let $p_\mu^+(\state')$ denote the
+marginal density of $\NextState$ when
+$(\State,\Action)\sim\mu$ and $\NextState\sim P(\cdot\mid \State,\Action)$:
+$$
+    p_\mu^+(\state')
+    =
+    \int
+    p_\mu(\state)\pi_b(\action\mid \state)
+    P(d\state'\mid \state,\action)
+    d\action d\state.
+$$
+Then
+\begin{equation}
+    (T_\mu^\star g)(\state',\action')
+    =
+    \frac{\pi_e(\action'\mid \state')}{\pi_b(\action'\mid \state')}
+    \frac{p_\mu^+(\state')}{p_\mu(\state')}
+    \E_\mu[g(\State,\Action)\mid \NextState=\state'].
+    \label{eq:T-adjoint-density}
+\end{equation}
+% In the special case $p_\mu^+=p_\mu$, this reduces to
+% $$
+%     (T_\mu^\star g)(\state',\action')
+%     =
+%     \frac{\pi_e(\action'\mid \state')}{\pi_b(\action'\mid \state')}
+%     \E_\mu[g(\State,\Action)\mid \NextState=\state'].
+% $$
+
+
+\paragraph{Occupancy ratio as an adjoint Bellman solution.}
+Let
+$$
+    \nu_0^{\pi_e}(d\state,d\action)
+    :=
+    \initdist(d\state)\pi_e(d\action\mid \state)
+$$
+be the initial state-action distribution under the target policy.  The normalized
+discounted occupancy measure is
+$$
+    d^{\pi_e}
+    :=
+    (1-\discount)
+    \sum_{t\ge 0}
+    \discount^t
+    \nu_0^{\pi_e}(K^{\pi_e})^t.
+$$
+
+On the other hand,
+\begin{align*}
+    \discount d^{\pi_e}K^{\pi_e}
+    &=
+    \discount(1-\discount)\sum_{t\ge 0}
+    \discount^t \nu_0^{\pi_e}(K^{\pi_e})^tK^{\pi_e} \\
+    &=
+    (1-\discount)\sum_{t\ge 0}
+    \discount^{t+1}\nu_0^{\pi_e}(K^{\pi_e})^{t+1} \\
+    &=
+    (1-\discount)\sum_{k\ge 1}
+    \discount^k\nu_0^{\pi_e}(K^{\pi_e})^k .
+\end{align*}
+Therefore we get the fixed-point equation
+\begin{equation}
+    d^{\pi_e}
+    =
+    (1-\discount)\nu_0^{\pi_e}
+    +
+    \discount d^{\pi_e}K^{\pi_e}.
+    \label{eq:occupancy-fixed-point}
+\end{equation}
+Assume $d^{\pi_e}\ll\mu$ and $\nu_0^{\pi_e}\ll\mu$, and define
+$$
+    w^{\pi_e}
+    :=
+    \frac{d^{\pi_e}}{d\mu}.
+$$
+Then, using \eqref{eq:T-adjoint-general},
+$$
+    T_\mu^\star w^{\pi_e}
+    =
+    \frac{d\{d^{\pi_e}K^{\pi_e}\}}{d\mu}.
+$$
+The ordinary occupancy ratio solves the adjoint Bellman equation since
+\begin{align}
+    B_\mu^\star w^{\pi_e}
+    &=
+    w^{\pi_e}
+    -
+    \discount T_\mu^\star w^{\pi_e}
+    \nonumber\\
+    &=
+    \frac{d\{d^{\pi_e}-\discount d^{\pi_e}K^{\pi_e}\}}{d\mu}
+    \nonumber\\
+    &=
+    (1-\discount)\frac{d\nu_0^{\pi_e}}{d\mu}
+    \label{eq:occupancy-adjoint-equation}
+\end{align}
+
+
+Equivalently, for every $f$,
+\begin{align}
+    \E_\mu[w^{\pi_e}(\State,\Action)(Bf)(\State,\Action)]
+    &=
+    \langle B_\mu^\star w^{\pi_e},f\rangle_\mu
+    \nonumber\\
+    &=
+    (1-\discount)
+    \E_{\nu_0^{\pi_e}}[f(\State,\Action)].
+    \label{eq:occupancy-representer}
+\end{align}
+Therefore, if the correction class is unrestricted,
+the representer is $w^{\pi_e}$.
+
+\paragraph{Normalized value functional and Riesz objective.}
+Define the normalized linear functional
+$$
+    \mathcal L_\gamma^{\pi_e}(\alpha)
+    :=
+    (1-\discount)
+    \E_{\nu_0^{\pi_e}}[\alpha(\State,\Action)]
+    =
+    \left\langle
+        (1-\discount)\frac{d\nu_0^{\pi_e}}{d\mu},
+        \alpha
+    \right\rangle_\mu.
+$$
+% For the unnormalized value functional
+% $$
+%     \LinFunc^{\pi_e}(\alpha)
+%     =
+%     \E_{\nu_0^{\pi_e}}[\alpha(\State,\Action)],
+% $$
+% the corresponding representer identity is
+% $$
+%     \LinFunc^{\pi_e}(\alpha)
+%     =
+%     \frac{1}{1-\discount}
+%     \E_\mu[f(\State,\Action)(B\alpha)(\State,\Action)].
+% $$
+% Thus a representer for the normalized functional $\mathcal L_\gamma^{\pi_e}$ is the
+% same object as the $f$-representer used in the unnormalized value formula.
+
+The Hessian-Riesz direction in a class $\Fclass$ is obtained from
+\begin{equation}
+    \alpha_\star
+    \in
+    \argmin_{\alpha\in\Fclass}
+    \left\{
+        \frac12
+        \E_\mu[(B\alpha)(\State,\Action)^2]
+        -
+        \mathcal L_\gamma^{\pi_e}(\alpha)
+    \right\}.
+    \label{eq:riesz-primal-exact}
+\end{equation}
+The first-order condition is
+$$
+    \E_\mu[
+        (Bh)(\State,\Action)
+        (B\alpha_\star)(\State,\Action)
+    ]
+    =
+    \mathcal L_\gamma^{\pi_e}(h)
+    \qquad
+    \forall h\in\Fclass.
+$$
+Equivalently,
+$$
+    B_\mu^\star B\alpha_\star
+    =
+    (1-\discount)\frac{d\nu_0^{\pi_e}}{d\mu}
+$$
+on the class $\Fclass$.  The corresponding representer is
+$$
+    f_\star
+    =
+    B\alpha_\star.
+$$
+If $\Fclass=L_2(\mu)$, then by \eqref{eq:occupancy-adjoint-equation},
+$$
+    f_\star=w^{\pi_e}.
+$$
+
+\paragraph{Closed form for population Riesz in a linear correction class.}
+Now suppose
+$$
+    \Fclass
+    =
+    \{
+        \alpha_\beta(\state,\action)=\beta^\top\phi(\state,\action)
+        :
+        \beta\in\mathbb R^d
+    \}.
+$$
+Define the target-policy next feature
+$$
+    \phi(\NextState,\pi_e)
+    :=
+    \E_{A'\sim\pi_e(\cdot\mid \NextState)}
+    [\phi(\NextState,A')].
+$$
+
+Then
+$$
+    (B\alpha_\beta)(\State,\Action)
+    =
+    \beta^\top \E[\phi(\State,\Action)-\discount\phi(\NextState,\pi_e) \mid \State,\Action].
+$$
+Define
+$$
+    H_B
+    :=
+    \E_\mu[\E[\phi(\State,\Action)-\discount\phi(\NextState,\pi_e) \mid \State,\Action]\E[\phi(\State,\Action)-\discount\phi(\NextState,\pi_e) \mid \State,\Action]^\top].
+$$
+
+The Riesz objective becomes
+$$
+    J(\beta)
+    =
+    \frac12\beta^\top H_B\beta
+    -
+    \beta^\top(1-\discount)     \E_{S_0\sim\initdist}     [\phi(S_0,\pi_e)].
+$$
+If $H_B$ is nonsingular, then
+\begin{equation}
+    \beta_\star
+    =
+    H_B^{-1}(1-\discount)     \E_{S_0\sim\initdist}     [\phi(S_0,\pi_e)].
+    \label{eq:beta-exact-riesz}
+\end{equation}
+Thus the representer is
+\begin{equation}
+    f_\star(\State,\Action)
+    =
+    (B\alpha_{\beta_\star})(\State,\Action)
+    =
+    \E[\phi(\State,\Action)-\discount\phi(\NextState,\pi_e) \mid \State,\Action]^\top H_B^{-1}(1-\discount)     \E_{S_0\sim\initdist}     [\phi(S_0,\pi_e)].
+    \label{eq:f-exact-riesz}
+\end{equation}
+% If $H_B$ is singular, replace $H_B^{-1}$ by $H_B^\dagger$, with the usual compatibility condition $(1-\discount)     \E_{S_0\sim\initdist}     [\phi(S_0,\pi_e)]\in{\rm range}(H_B)$.
+
+Define the observable one-step Bellman increment
+$$
+    \Delta_\pi\phi(Z)
+    :=
+    \phi(\State,\Action)
+    -
+    \discount\phi(\NextState,\pi_e).
+$$
+For $\alpha_\beta=\beta^\top\phi$,
+$$
+    \Delta_\pi\alpha_\beta(Z)
+    =
+    \alpha_\beta(\State,\Action)
+    -
+    \discount\alpha_\beta(\NextState,\pi_e)
+    =
+    \beta^\top\Delta_\pi\phi(Z).
+$$
+For any function $f(\State,\Action)$,
+$$
+    \E_\mu[
+        f(\State,\Action)\Delta_\pi\alpha_\beta(Z)
+    ]
+    =
+    \E_\mu[
+        f(\State,\Action)(B\alpha_\beta)(\State,\Action)
+    ].
+$$
+
+Let
+$$
+    \Sigma
+    :=
+    \E_\mu[\phi(\State,\Action)\phi(\State,\Action)^\top],
+$$
+and
+$$A:=\E_\mu[
+        \phi(\State,\Action)
+        \Delta_\pi\phi(Z)^\top
+    ]=\E_\mu[
+        \phi(\State,\Action)
+        \E[\phi(\State,\Action)-\discount\phi(\NextState,\pi_e) \mid \State,\Action]^\top].$$
+
+For a fixed $\alpha_\beta$, define $D\alpha_\beta$ as the $L_2(\mu)$-projection
+of $B\alpha_\beta$ onto the linear span of $\phi$:
+\begin{equation}
+D\alpha_\beta
+    :=
+    \Pi_{\spanof(\phi)}B\alpha_\beta \in \argmin_{f\in\spanof(\phi)}\E[
+        \{B\alpha_\beta-f(\State,\Action)\}^2
+    ] = \argmin_{f\in\spanof(\phi)}
+    \E_\mu[
+        \{\Delta_\pi\alpha_\beta(Z)-f(\State,\Action)\}^2
+    ].
+    \label{eq:projection-D-alpha}    
+\end{equation}
+    
+where the last equality follows from the decomposition
+$$\E[\{\Delta_\pi\alpha_\beta-f(\State,\Action)\}^2]
+    =
+    \E[
+        \{B\alpha_\beta-f(\State,\Action)\}^2
+    ]
+    +
+    \E[
+        \Var(\Delta_\pi\alpha_\beta\mid \State,\Action)
+    ],
+$$
+and the second term does not depend on $f$.
+
+Write
+$$f_{\alpha_\beta}(\State,\Action)=
+    c_\beta^\top\phi(\State,\Action).$$
+The normal equations for \eqref{eq:projection-D-alpha} are
+$$
+    \E_\mu[
+        \phi(\State,\Action)
+        \{
+            \Delta_\pi\alpha_\beta(Z)
+            -
+            c_\beta^\top\phi(\State,\Action)
+        \}
+    ]
+    =
+    0.
+$$
+Thus
+$$
+    \Sigma c_\beta
+    =
+    A\beta.
+$$
+If $\Sigma$ is nonsingular,
+\begin{equation}
+    c_\beta
+    =
+    \Sigma^{-1}A\beta.
+    \label{eq:projection-coeff}
+\end{equation}
+Hence
+\begin{equation}
+    D\alpha_\beta(\State,\Action)
+    =
+    \phi(\State,\Action)^\top
+    \Sigma^{-1}A\beta.
+    \label{eq:D-alpha-closed-form}
+\end{equation}
+
+The projected Hessian norm admits the minimax representation
+\begin{align}
+    \frac12
+    \E_\mu[(D\alpha_\beta)(\State,\Action)^2]
+    &=
+    \sup_{f\in\spanof(\phi)}
+    \left\{
+        \E_\mu[
+            f(\State,\Action)\Delta_\pi\alpha_\beta(Z)
+        ]
+        -
+        \frac12\E_\mu[f(\State,\Action)^2]
+    \right\}.
+    \label{eq:projected-minimax-identity}
+\end{align}
+Indeed, the maximizer is $f=D\alpha_\beta$.
+
+Therefore the projected Riesz problem is
+\begin{equation}
+    \beta_\star^{\rm proj}
+    \in
+    \argmin_{\beta\in\mathbb R^d}
+    \left\{
+        \frac12
+        \E_\mu[(D\alpha_\beta)(\State,\Action)^2]
+        -
+        \beta^\top(1-\discount)     \E_{S_0\sim\initdist}     [\phi(S_0,\pi_e)]
+    \right\}.
+    \label{eq:projected-riesz-primal}
+\end{equation}
+Using \eqref{eq:D-alpha-closed-form},
+$$
+    \E_\mu[(D\alpha_\beta)^2]
+    =
+    \beta^\top A^\top\Sigma^{-1}A\beta.
+$$
+Define
+$$
+    M
+    :=
+    A^\top\Sigma^{-1}A.
+$$
+Then the projected objective is
+$$
+    J_{\rm proj}(\beta)
+    =
+    \frac12\beta^\top M\beta
+    -
+    \beta^\top(1-\discount)     \E_{S_0\sim\initdist}     [\phi(S_0,\pi_e)].
+$$
+If $M$ is nonsingular,
+\begin{equation}
+    \beta_\star^{\rm proj}
+    =
+    M^{-1}(1-\discount)     \E_{S_0\sim\initdist}     [\phi(S_0,\pi_e)].
+    \label{eq:beta-proj-riesz}
+\end{equation}
+The projected representer is
+\begin{align}
+    f_\star^{\rm proj}(\State,\Action)
+    &=
+    D\alpha_{\beta_\star^{\rm proj}}(\State,\Action)
+    \nonumber\\
+    &=
+    \phi(\State,\Action)^\top
+    \Sigma^{-1}A
+    (A^\top\Sigma^{-1}A)^{-1}
+    (1-\discount)     \E_{S_0\sim\initdist}     [\phi(S_0,\pi_e)].
+    \label{eq:f-proj-riesz}
+\end{align}
+Denote $\eta_\star :=\Sigma^{-1}A(A^\top\Sigma^{-1}A)^{-1}(1-\discount)     \E_{S_0\sim\initdist}     [\phi(S_0,\pi_e)]$. 
+We can verify the representer identity for every $\alpha_\beta=\beta^\top\phi$,
+\begin{align}
+    \E_\mu[
+        f_\star^{\rm proj}(\State,\Action)
+        \Delta_\pi\alpha_\beta(Z)
+    ]
+    &=
+    \E_\mu[
+        \eta_\star^\top\phi(\State,\Action)
+        \beta^\top\Delta_\pi\phi(Z)
+    ]
+    \nonumber\\
+    &=
+    \beta^\top A^\top\eta_\star
+    \nonumber\\
+    &=
+    \beta^\top(1-\discount)     \E_{S_0\sim\initdist}     [\phi(S_0,\pi_e)]
+    \nonumber\\
+    &=
+    (1-\discount)
+    \E_{\nu_0^{\pi_e}}[\alpha_\beta(\State,\Action)].
+    \label{eq:projected-riesz-verification}
+\end{align}
+
+\paragraph{Special cases.}
+If $\Fclass$ is the one-dimensional constant class, then $B\alpha=(1-\discount)\alpha$.
+For the normalized functional, the solution is $\alpha_\star=1/(1-\discount)$, and hence
+$$
+    f_\star=B\alpha_\star=1.
+$$
+Thus the effective representer is constant.
+
+If $\Fclass=L_2(\mu)$, then the adjoint equation
+$$
+    B_\mu^\star f_\star
+    =
+    (1-\discount)\frac{d\nu_0^{\pi_e}}{d\mu}
+$$
+has solution
+$$
+    f_\star=w^{\pi_e}
+    =
+    \frac{d^{\pi_e}}{d\mu}.
+$$
+Therefore the unrestricted Riesz representer is the ordinary discounted occupancy ratio.
+
+For a finite-dimensional linear class, the representer is the projected occupancy ratio determined
+by the Bellman-image moments of the feature class.
+
+
+
+
+\paragraph{The efficiency gap between offline OPE and simulator-aided OPE can be arbitrarily large.}
+
+\begin{proposition}
+\label{prop:toy-efficiency-gap}
+Consider the two-state construction above.
+Let
+\begin{align}
+    R=\beta_0 U+\beta^\top \widetilde \phi(A,X)+\varepsilon,
+    \qquad
+    \E[\varepsilon\mid S,A]=0,
+    \qquad
+    \Var(\varepsilon\mid S,A)=\sigma^2.
+\end{align}
+Assume also that
+\begin{align}
+    H:=\E_\mu[
+        \widetilde\phi(A,X)\widetilde\phi(A,X)^\top
+    ]
+\end{align}
+is nonsingular with eigenvalues bounded away from zero and infinity, and that
+\begin{align}
+    m:=\E[\widetilde\phi_e(X)]
+\end{align}
+satisfies $0<c\le m^\top H^{-1}m\le C<\infty$.
+
+Then the semiparametric efficiency bound for ordinary offline OPE is larger
+than the simulator-aided correction bound by a factor of order $1/\rho$:
+\begin{align}
+    \frac{
+        \mathcal V_{\mathrm{off}}
+    }{
+        \mathcal V_{\mathrm{sim}}
+    }
+    =
+    \Theta\left(\frac{1}{\rho}\right).
+\end{align}
+\end{proposition}
+
+\begin{proof}
+We work with the normalized value functional
+\begin{align}
+    \mathcal L_\gamma^\pi(q)
+    :=
+    (1-\gamma)\E_{\nu_0^\pi}[q(S,A)].
+\end{align}
+
+Define the simulator baseline feature
+\begin{align}
+    q_U(u)
+    :=
+    \frac{\gamma+(1-\gamma)u}{1-\gamma}.
+\end{align}
+Since $U^+=1$,
+\begin{align}
+    (Bq_U)(U,A)
+    =
+    q_U(U)-\gamma q_U(U^+)
+    =
+    U.
+\end{align}
+The normalized target loading of this feature is
+\begin{align}
+    \ell_U
+    &:=
+    (1-\gamma)\E_{\nu_0^\pi}[q_U(S,A)]
+    \nonumber\\
+    &=
+    (1-\gamma)
+    \left\{
+        \rho\frac{\gamma}{1-\gamma}
+        +
+        (1-\rho)\frac{1}{1-\gamma}
+    \right\}
+    \nonumber\\
+    &=
+    1-(1-\gamma)\rho.
+\end{align}
+Thus $\ell_U\asymp 1$ as $\rho\to0$. On the other hand,
+\begin{align}
+    \E_\mu[(Bq_U)^2]
+    =
+    \E_\mu[U^2]
+    =
+    \rho.
+\end{align}
+Therefore, any ordinary offline OPE representer for a direct class containing
+the simulator baseline feature must pay at least
+\begin{align}
+    \frac{\ell_U^2}{\E_\mu[(Bq_U)^2]}
+    =
+    \frac{\{1-(1-\gamma)\rho\}^2}{\rho}
+    =
+    \Theta\left(\frac{1}{\rho}\right)
+\end{align}
+in squared $L_2(\mu)$ norm. 
+%Since the well-specified EIF has the form\begin{align}\varepsilon \, f_{\mathrm{off}}(S,A),\end{align}
+The ordinary offline efficiency bound satisfies
+\begin{align}
+    \mathcal V_{\mathrm{off}}
+    \ge
+    \sigma^2
+    \frac{\{1-(1-\gamma)\rho\}^2}{\rho}
+    =
+    \Theta\left(\frac{\sigma^2}{\rho}\right).
+\end{align}
+
+Now consider the simulator-aided correction class. The simulator captures the
+entire $U$-dependent baseline, so the correction is
+\begin{align}
+    b_\beta(S,A)
+    =
+    \beta^\top \phi(A,X),
+\end{align}
+where
+\begin{align}
+    \phi(A,X)
+    =
+    \widetilde \phi(A,X)
+    +
+    \frac{\gamma}{1-\gamma}\widetilde \phi_e(X).
+\end{align}
+Because $X^+=X$ and $U^+=1$,
+\begin{align}
+    (B\phi)(U,X,A)
+    &=
+    \phi(A,X)
+    -
+    \gamma \phi(X,\pi_e)
+    \nonumber\\
+    &=
+    \widetilde\phi(A,X)
+    +
+    \frac{\gamma}{1-\gamma}\widetilde\phi_e(X)
+    -
+    \gamma
+    \left\{
+        \widetilde\phi_e(X)
+        +
+        \frac{\gamma}{1-\gamma}\widetilde\phi_e(X)
+    \right\}
+    \nonumber\\
+    &=
+    \widetilde\phi(A,X).
+\end{align}
+Thus the simulator-aided Hessian matrix is
+\begin{align}
+    H
+    =
+    \E_\mu[
+        \widetilde\phi(A,X)\widetilde\phi(A,X)^\top
+    ],
+\end{align}
+which is $O(1)$ by assumption. The normalized value loading is
+\begin{align}
+    (1-\gamma)\E_{\nu_0^\pi}[\phi(S,A)]
+    &=
+    (1-\gamma)\E[
+        \phi(X,\pi_e)
+    ]
+    \nonumber\\
+    &=
+    (1-\gamma)
+    \E\left[
+        \widetilde\phi_e(X)
+        +
+        \frac{\gamma}{1-\gamma}\widetilde\phi_e(X)
+    \right]
+    \nonumber\\
+    &=
+    \E[\widetilde\phi_e(X)]
+    =
+    m.
+\end{align}
+Hence the simulator-aided Riesz norm is
+\begin{align}
+    m^\top H^{-1}m
+    =
+    \Theta(1),
+\end{align}
+and the simulator-aided efficiency bound is
+\begin{align}
+    \mathcal V_{\mathrm{sim}}
+    =
+    \sigma^2 m^\top H^{-1}m
+    =
+    \Theta(\sigma^2).
+\end{align}
+Combining the two displays gives
+\begin{align}
+    \frac{
+        \mathcal V_{\mathrm{off}}
+    }{
+        \mathcal V_{\mathrm{sim}}
+    }
+    =
+    \Theta\left(\frac{1}{\rho}\right).
+\end{align}
+\end{proof}
+
+
+\printbibliography[title={References}]
+
+
+
+\end{document}
